@@ -1,0 +1,122 @@
+[
+  {
+    "title": "Seattle branch — Edge systems",
+    "branch": "Seattle",
+    "specialty": "Edge systems",
+    "offerings": ["Industrial sensors", "Edge-computing gateways", "Equipment-health monitoring"],
+    "customers": "Manufacturers and utilities",
+    "territory": "Washington, Alaska, and northern Idaho",
+    "startingPrice": "$18,000",
+    "contact": "seattle-sales@helioworks.example",
+    "hours": "Monday–Friday · 8:00 am–5:00 pm Pacific",
+    "text": "The fictional HelioWorks Seattle branch sells industrial sensors, edge-computing gateways, and equipment-health monitoring packages. It primarily serves manufacturers and utilities in Washington, Alaska, and northern Idaho. Its specialists help customers connect older machinery to modern dashboards. Sales inquiries use seattle-sales@helioworks.example, and consultation hours are Monday through Friday, 8:00 am to 5:00 pm Pacific. Typical pilot engagements start at $18,000."
+  },
+  {
+    "title": "Portland branch — Sustainable packaging",
+    "branch": "Portland",
+    "specialty": "Sustainable packaging",
+    "offerings": ["Recyclable shipping materials", "Molded-fiber inserts", "Packaging waste audits"],
+    "customers": "Food, apparel, and direct-to-consumer brands",
+    "territory": "Oregon and southwest Washington",
+    "startingPrice": "$6,500",
+    "contact": "portland-sales@helioworks.example",
+    "hours": "Monday–Thursday · 9:00 am–4:00 pm Pacific",
+    "text": "The fictional HelioWorks Portland branch sells recyclable shipping materials, molded-fiber product inserts, and packaging waste audits. It works with food, apparel, and direct-to-consumer brands across Oregon and southwest Washington. The branch offers a four-week packaging assessment starting at $6,500 and can coordinate small production runs. Sales inquiries use portland-sales@helioworks.example. Consultations are available Monday through Thursday, 9:00 am to 4:00 pm Pacific."
+  },
+  {
+    "title": "San Francisco branch — Cloud analytics",
+    "branch": "San Francisco",
+    "specialty": "Cloud analytics",
+    "offerings": ["Cloud data modernization", "Executive dashboards", "Forecasting implementations"],
+    "customers": "Growing software and financial-services companies",
+    "territory": "Northern California and Nevada · remote delivery nationwide",
+    "startingPrice": "$9,000",
+    "contact": "sf-sales@helioworks.example",
+    "hours": "Monday–Friday · 9:00 am–5:00 pm Pacific",
+    "text": "The fictional HelioWorks San Francisco branch sells cloud data modernization, executive analytics dashboards, and forecasting implementations. Its ideal customers are growing software and financial-services companies with fragmented reporting. The branch covers northern California and Nevada, with remote delivery available nationwide. Discovery workshops start at $9,000. Sales inquiries use sf-sales@helioworks.example, and the team is available weekdays from 9:00 am to 5:00 pm Pacific."
+  },
+  {
+    "title": "Los Angeles branch — Retail experience",
+    "branch": "Los Angeles",
+    "specialty": "Retail experience",
+    "offerings": ["Modular store displays", "Interactive product kiosks", "Retail rollout management"],
+    "customers": "Consumer brands, specialty retailers, and entertainment venues",
+    "territory": "Southern California, Arizona, and Hawaii",
+    "startingPrice": "$12,500",
+    "contact": "la-sales@helioworks.example",
+    "hours": "Tuesday–Friday · 10:00 am–5:00 pm Pacific · by appointment",
+    "text": "The fictional HelioWorks Los Angeles branch sells modular store displays, interactive product kiosks, and retail rollout management. It serves consumer brands, specialty retailers, and entertainment venues in southern California, Arizona, and Hawaii. The team can prototype one flagship location before a multi-store rollout. Prototype packages start at $12,500. Sales inquiries use la-sales@helioworks.example. The showroom is open Tuesday through Friday, 10:00 am to 5:00 pm Pacific, by appointment."
+  },
+  {
+    "title": "Denver branch — Fleet operations",
+    "branch": "Denver",
+    "specialty": "Fleet operations",
+    "offerings": ["Vehicle telematics", "Route-efficiency analysis", "Preventive-maintenance dashboards"],
+    "customers": "Delivery fleets, field-service teams, and municipal programs",
+    "territory": "Colorado, Utah, Wyoming, and New Mexico",
+    "startingPrice": "$7,500",
+    "contact": "denver-sales@helioworks.example",
+    "hours": "Monday–Friday · 8:00 am–4:30 pm Mountain",
+    "text": "The fictional HelioWorks Denver branch sells vehicle telematics, route-efficiency analysis, and preventive-maintenance dashboards. It supports delivery fleets, field-service teams, and municipal vehicle programs across Colorado, Utah, Wyoming, and New Mexico. A 30-day fleet assessment starts at $7,500 for up to 25 vehicles. Sales inquiries use denver-sales@helioworks.example. Business hours are Monday through Friday, 8:00 am to 4:30 pm Mountain."
+  },
+  {
+    "title": "Austin branch — Security services",
+    "branch": "Austin",
+    "specialty": "Security services",
+    "offerings": ["Application security reviews", "Cloud configuration assessments", "Incident-readiness workshops"],
+    "customers": "Technology companies and regulated small businesses",
+    "territory": "Texas, Oklahoma, and Louisiana",
+    "startingPrice": "$11,000",
+    "contact": "austin-security@helioworks.example",
+    "hours": "Monday–Friday · 9:00 am–5:00 pm Central",
+    "text": "The fictional HelioWorks Austin branch sells application security reviews, cloud configuration assessments, and incident-readiness workshops. It works with technology companies and regulated small businesses across Texas, Oklahoma, and Louisiana. The branch does not provide 24-hour incident response; its focus is planned assessment and preparation. A baseline security review starts at $11,000. Sales inquiries use austin-security@helioworks.example, with weekday consultations from 9:00 am to 5:00 pm Central."
+  },
+  {
+    "title": "Chicago branch — Warehouse automation",
+    "branch": "Chicago",
+    "specialty": "Warehouse automation",
+    "offerings": ["Barcode and RFID inventory systems", "Pick-path optimization", "Automation integration"],
+    "customers": "Distributors and light manufacturers",
+    "territory": "Illinois, Wisconsin, Indiana, Michigan, and Ohio",
+    "startingPrice": "$8,500",
+    "contact": "chicago-sales@helioworks.example",
+    "hours": "Monday–Friday · 7:30 am–4:30 pm Central",
+    "text": "The fictional HelioWorks Chicago branch sells barcode and RFID inventory systems, pick-path optimization, and warehouse automation integration. It serves distributors and light manufacturers in Illinois, Wisconsin, Indiana, Michigan, and Ohio. The team specializes in upgrading active facilities without a full shutdown. On-site assessments start at $8,500. Sales inquiries use chicago-sales@helioworks.example. Engineers schedule visits Monday through Friday, 7:30 am to 4:30 pm Central."
+  },
+  {
+    "title": "Atlanta branch — Cold-chain logistics",
+    "branch": "Atlanta",
+    "specialty": "Cold-chain logistics",
+    "offerings": ["Temperature-monitoring kits", "Cold-chain process audits", "Exception-alert dashboards"],
+    "customers": "Food distributors, specialty pharmacies, and regional carriers",
+    "territory": "Georgia, Florida, Alabama, Tennessee, and the Carolinas",
+    "startingPrice": "$14,000",
+    "contact": "atlanta-coldchain@helioworks.example",
+    "hours": "Monday–Friday · 8:00 am–5:00 pm Eastern",
+    "text": "The fictional HelioWorks Atlanta branch sells temperature-monitoring kits, cold-chain process audits, and exception-alert dashboards. It serves food distributors, specialty pharmacies, and regional carriers across Georgia, Florida, Alabama, Tennessee, and the Carolinas. A monitored-lane pilot starts at $14,000. Sales inquiries use atlanta-coldchain@helioworks.example. The branch operates Monday through Friday, 8:00 am to 5:00 pm Eastern and offers scheduled weekend deployment support."
+  },
+  {
+    "title": "Boston branch — Laboratory systems",
+    "branch": "Boston",
+    "specialty": "Laboratory systems",
+    "offerings": ["Laboratory asset tracking", "Calibration scheduling", "Sample-handling workflow design"],
+    "customers": "Biotechnology companies, university labs, and medical-device teams",
+    "territory": "New England",
+    "startingPrice": "$10,000",
+    "contact": "boston-labs@helioworks.example",
+    "hours": "Monday–Friday · 9:00 am–5:00 pm Eastern",
+    "text": "The fictional HelioWorks Boston branch sells laboratory asset tracking, calibration scheduling software, and sample-handling workflow design. Its customers include biotechnology companies, university labs, and medical-device teams across New England. The branch can perform compliance-oriented process mapping but does not provide legal or regulatory certification. Workflow assessments start at $10,000. Sales inquiries use boston-labs@helioworks.example, with consultations on weekdays from 9:00 am to 5:00 pm Eastern."
+  },
+  {
+    "title": "New York branch — Enterprise enablement",
+    "branch": "New York",
+    "specialty": "Enterprise enablement",
+    "offerings": ["Enterprise technology strategy", "Change-management programs", "Team training"],
+    "customers": "Large, multi-location organizations",
+    "territory": "New York, New Jersey, Pennsylvania, and Connecticut · national coordination",
+    "startingPrice": "$15,000",
+    "contact": "ny-enterprise@helioworks.example",
+    "hours": "Monday–Friday · 8:30 am–6:00 pm Eastern",
+    "text": "The fictional HelioWorks New York branch sells enterprise technology strategy, change-management programs, and team training for large multi-location organizations. It serves customers in New York, New Jersey, Pennsylvania, and Connecticut and coordinates national engagements that involve more than one HelioWorks specialty branch. A two-day leadership workshop starts at $15,000. Sales inquiries use ny-enterprise@helioworks.example. Meetings are available Monday through Friday, 8:30 am to 6:00 pm Eastern."
+  }
+]

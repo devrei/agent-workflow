@@ -1,0 +1,181 @@
+"""HTTP boundary for validated requests and streamed workflow events."""
+
+import base64
+import binascii
+import io
+import json
+import logging
+import os
+import time
+import wave
+from collections import deque
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from backend.agent import AgentError, ollama_mode
+from backend.graph import run_agent, stream_agent
+
+logger = logging.getLogger(__name__)
+app = FastAPI(title="Agent Toolbench")
+frontend_origin = os.environ.get("FRONTEND_ORIGIN", "").strip()
+if frontend_origin:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[frontend_origin],
+        allow_methods=["POST", "GET"],
+        allow_headers=["Content-Type"],
+    )
+
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "out"
+REQUESTS_PER_MINUTE = 10
+MAX_IN_FLIGHT = 2
+STREAM_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
+recent_requests: deque[float] = deque()
+in_flight = 0
+
+
+class Question(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("question")
+    @classmethod
+    def question_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Enter a question.")
+        return value
+
+
+class WorkflowRequest(BaseModel):
+    task: Literal["assistant", "translator"] = "assistant"
+    question: str = Field(default="", max_length=1000)
+    audio: str | None = Field(default=None, max_length=900_000)
+    source: Literal["en", "es"] = "en"
+    target: Literal["en", "es"] = "en"
+    speak: bool = False
+
+    @model_validator(mode="after")
+    def validate_input(self):
+        self.question = self.question.strip()
+        if bool(self.question) == bool(self.audio):
+            raise ValueError("Provide either text or a voice recording.")
+        return self
+
+
+def decode_recording(encoded: str) -> bytes:
+    """Decode and verify the exact WAV shape accepted by the audio model."""
+    try:
+        audio = base64.b64decode(encoded, validate=True)
+        if len(audio) > 650_000:
+            raise ValueError("Recording is too large.")
+        with wave.open(io.BytesIO(audio), "rb") as wav:
+            if (
+                wav.getnchannels() != 1 or wav.getsampwidth() != 2 or wav.getframerate() != 16000
+                or not 1 <= wav.getnframes() <= 320_000 or wav.getcomptype() != "NONE"
+            ):
+                raise ValueError("Recording must be mono 16 kHz PCM and at most 20 seconds.")
+            if len(wav.readframes(wav.getnframes())) != wav.getnframes() * 2:
+                raise ValueError("Recording is incomplete.")
+        return audio
+    except (binascii.Error, wave.Error, EOFError) as error:
+        raise ValueError("Invalid voice recording.") from error
+
+
+@app.get("/api/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.get("/api/config")
+async def config():
+    try:
+        return {"mode": ollama_mode()}
+    except AgentError:
+        logger.exception("Invalid model configuration")
+        raise HTTPException(status_code=503, detail="Model mode is not configured correctly.")
+
+
+def reserve_request():
+    """Apply the intentionally small, per-process limits used by this demo."""
+    global in_flight
+    now = time.monotonic()
+    while recent_requests and now - recent_requests[0] >= 60:
+        recent_requests.popleft()
+    if len(recent_requests) >= REQUESTS_PER_MINUTE or in_flight >= MAX_IN_FLIGHT:
+        raise HTTPException(status_code=429, detail="Demo busy. Please try again shortly.")
+    recent_requests.append(now)
+    in_flight += 1
+
+
+def release_request():
+    global in_flight
+    in_flight -= 1
+
+
+async def encode_events(events: AsyncIterator[dict]):
+    """Serialize graph events as NDJSON and always release the request slot."""
+    try:
+        async for event in events:
+            yield json.dumps(event) + "\n"
+    finally:
+        release_request()
+
+
+def stream_response(events: AsyncIterator[dict]) -> StreamingResponse:
+    return StreamingResponse(
+        encode_events(events), media_type="application/x-ndjson", headers=STREAM_HEADERS,
+    )
+
+
+@app.post("/api/ask")
+async def ask(data: Question):
+    reserve_request()
+    try:
+        return await run_agent(data.question)
+    except AgentError:
+        logger.exception("Agent request failed")
+        raise HTTPException(status_code=503, detail="The AI or demo tools are unavailable.")
+    finally:
+        release_request()
+
+
+@app.post("/api/ask/stream")
+async def ask_stream(data: Question):
+    reserve_request()
+    return stream_response(stream_agent(data.question))
+
+
+@app.post("/api/workflow/stream")
+async def workflow_stream(data: WorkflowRequest):
+    audio = None
+    if data.audio:
+        try:
+            audio = decode_recording(data.audio)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+    if audio or data.speak:
+        try:
+            mode = ollama_mode()
+        except AgentError as error:
+            logger.exception("Invalid model configuration")
+            raise HTTPException(status_code=503, detail="Model mode is not configured correctly.") from error
+        if mode != "local":
+            raise HTTPException(status_code=400, detail="Use browser speech in hosted mode.")
+    reserve_request()
+    return stream_response(
+        stream_agent(
+            data.question, task=data.task, target=data.target, source=data.source,
+            audio=audio, speak=data.speak,
+        )
+    )
+
+
+if FRONTEND.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
