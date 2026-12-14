@@ -343,6 +343,22 @@ def test_api_sanitizes_input_before_the_workflow(monkeypatch):
     assert response.status_code == 200
 
 
+def test_workflow_endpoint_sanitizes_without_browser_help(monkeypatch):
+    async def sanitized_stream(question, **kwargs):
+        assert question == "Translate [email] and [phone]."
+        yield {"type": "result", "answer": "sanitized"}
+
+    monkeypatch.setattr(main, "stream_agent", sanitized_stream)
+    with TestClient(main.app) as client:
+        response = client.post("/api/workflow/stream", json={
+            "task": "translator",
+            "question": "Translate person@example.com and 415-555-2671.",
+            "target": "es",
+        })
+    assert response.status_code == 200
+    assert json.loads(response.text)["answer"] == "sanitized"
+
+
 def test_text_input_is_limited_to_300_characters():
     with TestClient(main.app) as client:
         assert client.post("/api/ask", json={"question": "x" * 301}).status_code == 422
@@ -363,6 +379,22 @@ def test_rate_limit_is_enforced(monkeypatch):
         for _ in range(10):
             assert client.post("/api/ask", json={"question": "Hello"}).status_code == 200
         assert client.post("/api/ask/stream", json={"question": "Hello"}).status_code == 429
+
+
+def test_concurrency_limit_rejects_before_model_work(monkeypatch):
+    called = False
+
+    async def fake_agent(question):
+        nonlocal called
+        called = True
+        return {"answer": "ok"}
+
+    monkeypatch.setattr(main, "run_agent", fake_agent)
+    main.in_flight = main.MAX_IN_FLIGHT
+    with TestClient(main.app) as client:
+        response = client.post("/api/ask", json={"question": "Hello"})
+    assert response.status_code == 429
+    assert not called
 
 
 def test_daily_free_tier_limit_is_enforced(monkeypatch):

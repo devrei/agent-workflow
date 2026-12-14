@@ -88,3 +88,9 @@ def test_reserves_estimated_cost_against_cached_balance(monkeypatch):
     asyncio.run(provider_guard.reserve_hosted_model_call("https://ollama.com", {}))
     with pytest.raises(provider_guard.ProviderBudgetError, match="reserve"):
         asyncio.run(provider_guard.reserve_hosted_model_call("https://ollama.com", {}))
+
+
+def test_balance_protection_rejects_unsupported_provider(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MIN_BALANCE_USD", "0.25")
+    with pytest.raises(provider_guard.ProviderBudgetError, match="requires the Ollama cloud"):
+        asyncio.run(provider_guard.reserve_hosted_model_call("https://compatible.example", {}))
