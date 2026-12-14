@@ -1,0 +1,71 @@
+const EXAMPLE_QUESTIONS = [
+  "Which branch handles cold-chain logistics?",
+  "Compare the Chicago and Denver offerings.",
+  "Who coordinates national engagements?",
+];
+
+export default function DemoForm({
+  task,
+  target,
+  question,
+  mode,
+  wantSpeech,
+  recording,
+  processing,
+  busy,
+  hasAudio,
+  backendReady,
+  error,
+  onTaskChange,
+  onTargetChange,
+  onQuestionChange,
+  onExample,
+  onToggleRecording,
+  onSpeechChange,
+  onSubmit,
+}) {
+  const disabled = busy || recording || processing;
+  return (
+    <form onSubmit={onSubmit}>
+      <fieldset className="choices" disabled={disabled}>
+        <legend>Choose an experience</legend>
+        <div className="experience-options">
+          <label className={`choice ${task === "assistant" ? "selected" : ""}`}>
+            <input type="radio" name="experience" value="assistant" checked={task === "assistant"} onChange={() => onTaskChange("assistant")} />
+            <span><strong>Document assistant</strong><small>Ask a question about the demo documents.</small></span>
+          </label>
+          <label className={`choice ${task === "translator" ? "selected" : ""}`}>
+            <input type="radio" name="experience" value="translator" checked={task === "translator"} onChange={() => onTaskChange("translator")} />
+            <span><strong>Translator</strong><small>Translate English text or speech.</small></span>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset className="choices language-options" disabled={disabled}>
+        <legend>Output language</legend>
+        <label><input type="radio" name="target" value="en" checked={target === "en"} onChange={() => onTargetChange("en")} /> English</label>
+        <label><input type="radio" name="target" value="es" checked={target === "es"} onChange={() => onTargetChange("es")} /> Spanish</label>
+      </fieldset>
+      <label htmlFor="question">{task === "assistant" ? "Ask about the documents in English" : `Translate your English text or speech to ${target === "es" ? "Spanish" : "English"}`}</label>
+      {task === "assistant" && <div className="prompt-examples" aria-label="Example questions">
+        {EXAMPLE_QUESTIONS.map((prompt) => <button key={prompt} type="button" disabled={disabled} onClick={() => onExample(prompt)}>{prompt}</button>)}
+      </div>}
+      <textarea
+        id="question"
+        maxLength={1000}
+        value={question}
+        disabled={disabled}
+        onChange={(event) => onQuestionChange(event.target.value)}
+        placeholder={task === "assistant" ? "Which branch handles cold-chain logistics?" : "Hello, how are you?"}
+      />
+      <div className="controls">
+        <button type="button" className="secondary" disabled={busy || processing || !backendReady} onClick={onToggleRecording}>{recording ? "Stop recording" : "🎙 Record voice"}</button>
+        <label className="checkbox"><input type="checkbox" checked={wantSpeech} disabled={disabled} onChange={(event) => onSpeechChange(event.target.checked)} /> Spoken output</label>
+      </div>
+      <p className="hint" aria-live="polite">
+        {processing ? "Processing recording..." : hasAudio ? "Recording ready (up to 20 seconds). Type to replace it." : mode === "hosted" ? "Hosted voice uses your browser; availability varies." : "Record up to 20 seconds; microphone access requires permission."}
+      </p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button disabled={disabled || !backendReady} type="submit">{busy ? "Running workflow..." : !backendReady ? "Backend required" : "Run the workflow →"}</button>
+    </form>
+  );
+}

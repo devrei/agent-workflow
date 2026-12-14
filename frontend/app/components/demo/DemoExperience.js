@@ -1,0 +1,269 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { recordingToBase64 } from "../../audio.js";
+import {
+  friendlyRequestError,
+  INITIAL_NODES,
+  readNdjsonStream,
+  responseErrorMessage,
+  workflowSteps,
+} from "../../../lib/workflow.js";
+import DemoForm from "./DemoForm.js";
+import WorkflowPanel from "./WorkflowPanel.js";
+
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+
+export default function DemoExperience() {
+  const [question, setQuestion] = useState("");
+  const [mode, setMode] = useState("");
+  const [task, setTask] = useState("assistant");
+  const [target, setTarget] = useState("en");
+  const [wantSpeech, setWantSpeech] = useState(true);
+  const [recording, setRecording] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [audioInput, setAudioInput] = useState("");
+  const [nodes, setNodes] = useState(() => ({ ...INITIAL_NODES }));
+  const [documents, setDocuments] = useState([]);
+  const [answer, setAnswer] = useState("");
+  const [originalText, setOriginalText] = useState("");
+  const [answerLanguage, setAnswerLanguage] = useState("en");
+  const [audioOutput, setAudioOutput] = useState("");
+  const [browserPlayback, setBrowserPlayback] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const recorder = useRef(null);
+  const timer = useRef(null);
+
+  function clearResult() {
+    setNodes({ ...INITIAL_NODES });
+    setDocuments([]);
+    setAnswer("");
+    setOriginalText("");
+    setAudioOutput("");
+    setBrowserPlayback(false);
+    setError("");
+    setSubmitted(false);
+    window.speechSynthesis?.cancel();
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${API_URL}/api/config`, { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("Configuration unavailable.");
+        return response.json();
+      })
+      .then((data) => setMode(data.mode))
+      .catch((reason) => {
+        if (reason.name !== "AbortError") setMode("unavailable");
+      });
+    return () => {
+      controller.abort();
+      clearTimeout(timer.current);
+      if (recorder.current?.state === "recording") recorder.current.stop();
+      else recorder.current?.abort?.();
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  async function toggleRecording() {
+    setError("");
+    if (recording) {
+      clearTimeout(timer.current);
+      recorder.current?.stop();
+      return;
+    }
+
+    // Hosted deployments use browser speech APIs because the hosted Ollama
+    // endpoint does not expose the audio routes used by the local workflow.
+    if (mode === "hosted") {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) {
+        setError("Speech recognition is not available in this browser. You can type instead.");
+        return;
+      }
+      const recognition = new Recognition();
+      recognition.lang = "en-US";
+      recognition.onresult = (event) => {
+        setQuestion(event.results[0][0].transcript);
+        setAudioInput("");
+      };
+      recognition.onerror = (event) => setError(`Browser speech recognition failed: ${event.error}.`);
+      recognition.onend = () => { setRecording(false); recorder.current = null; };
+      recorder.current = recognition;
+      try {
+        recognition.start();
+        setRecording(true);
+      } catch {
+        recorder.current = null;
+        setError("Could not start browser speech recognition.");
+      }
+      return;
+    }
+
+    if (mode !== "local" || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError("Microphone recording is unavailable. Use HTTPS or localhost and a supported browser.");
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const media = new MediaRecorder(stream);
+      const chunks = [];
+      media.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      media.onerror = () => setError("Microphone recording failed.");
+      media.onstop = async () => {
+        clearTimeout(timer.current);
+        stream.getTracks().forEach((track) => track.stop());
+        recorder.current = null;
+        setRecording(false);
+        setProcessing(true);
+        try {
+          setAudioInput(await recordingToBase64(new Blob(chunks, { type: media.mimeType })));
+          setQuestion("");
+        } catch {
+          setError("Could not process the recording. Please try again or type your question.");
+        } finally {
+          setProcessing(false);
+        }
+      };
+      recorder.current = media;
+      media.start();
+      setRecording(true);
+      timer.current = setTimeout(() => { if (media.state === "recording") media.stop(); }, 20_000);
+    } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      recorder.current = null;
+      setError("Could not start the microphone. Check microphone permissions.");
+    }
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!["local", "hosted"].includes(mode)) {
+      setError("The AI backend is not connected. Start the local API or configure the hosted API URL.");
+      return;
+    }
+    const text = question.trim();
+    if (!text && !audioInput) {
+      setError("Enter text or record your voice.");
+      return;
+    }
+
+    setSubmitted(true);
+    setBusy(true);
+    setError("");
+    setAnswer("");
+    setOriginalText("");
+    setAudioOutput("");
+    setBrowserPlayback(false);
+    setDocuments([]);
+    setNodes({ ...INITIAL_NODES });
+    let activeNode = null;
+    let receivedResult = false;
+
+    function handleEvent(data) {
+      if (data.type === "node") {
+        activeNode = data.status === "running" ? data.node : null;
+        setNodes((current) => ({ ...current, [data.node]: data.status }));
+        if (data.documents) setDocuments(data.documents);
+        if (data.transcript) setQuestion(data.transcript);
+      } else if (data.type === "result") {
+        receivedResult = true;
+        setAnswer(data.answer);
+        setOriginalText(data.original_text || "");
+        setAnswerLanguage(target);
+        setAudioOutput(data.audio || "");
+        setBrowserPlayback(wantSpeech && mode === "hosted");
+      } else if (data.type === "error") {
+        if (activeNode) setNodes((current) => ({ ...current, [activeNode]: "failed" }));
+        setNodes((current) => ({ ...current, error: "failed" }));
+        throw new Error(data.message);
+      }
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/workflow/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          task,
+          question: audioInput ? "" : text,
+          audio: audioInput || null,
+          source: "en",
+          target,
+          speak: wantSpeech && mode === "local",
+        }),
+      });
+      if (!response.ok) throw new Error(await responseErrorMessage(response));
+      await readNdjsonStream(response.body, handleEvent);
+      if (!receivedResult) throw new Error("The workflow ended without an answer.");
+    } catch (reason) {
+      if (activeNode) setNodes((current) => ({ ...current, [activeNode]: "failed" }));
+      setError(friendlyRequestError(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function speakInBrowser() {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setError("Speech playback is unavailable in this browser.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(answer);
+    utterance.lang = answerLanguage === "es" ? "es-MX" : "en-US";
+    utterance.onerror = () => setError("Browser speech playback failed.");
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function changeTask(nextTask) {
+    setTask(nextTask);
+    setTarget(nextTask === "translator" ? "es" : "en");
+    clearResult();
+  }
+
+  function replaceText(nextQuestion) {
+    setQuestion(nextQuestion);
+    setAudioInput("");
+    clearResult();
+  }
+
+  const backendReady = ["local", "hosted"].includes(mode);
+  const steps = workflowSteps({
+    hasAudio: Boolean(audioInput), task, target, wantSpeech, mode,
+  });
+
+  return (
+    <main className="demo-page">
+      <section className="demo-intro">
+        <div><p className="eyebrow">INTERACTIVE DEMO</p><h1>Run the<br /><em>workflow.</em></h1></div>
+        <p>Ask about the ten fictional business branches or translate text and speech. The backend graph reports each active step in real time.</p>
+      </section>
+      <p className={`notice ${mode === "unavailable" ? "notice-error" : ""}`}>
+        <strong>{mode === "local" ? "Local Ollama" : mode === "hosted" ? "Hosted Ollama" : mode === "unavailable" ? "Backend unavailable" : "Checking backend..."}</strong>
+        {mode === "unavailable" ? " · Connect the FastAPI service to run the interactive workflow." : <> · Don&apos;t enter private information. {mode === "hosted" ? "Browser speech recognition may send audio to the browser provider; text goes to the model provider." : "Local Ollama can also use cloud models."}</>}
+      </p>
+      <div className="demo-grid">
+        <DemoForm
+          task={task} target={target} question={question} mode={mode} wantSpeech={wantSpeech}
+          recording={recording} processing={processing} busy={busy} hasAudio={Boolean(audioInput)}
+          backendReady={backendReady} error={error} onTaskChange={changeTask}
+          onTargetChange={(value) => { setTarget(value); clearResult(); }} onQuestionChange={replaceText}
+          onExample={replaceText} onToggleRecording={() => { if (!recording) clearResult(); toggleRecording(); }}
+          onSpeechChange={(value) => { setWantSpeech(value); clearResult(); }} onSubmit={submit}
+        />
+        <WorkflowPanel
+          steps={steps} nodes={nodes} submitted={submitted} answer={answer} task={task} target={target}
+          originalText={originalText} answerLanguage={answerLanguage} documents={documents}
+          audioOutput={audioOutput} browserPlayback={browserPlayback} onBrowserPlayback={speakInBrowser}
+        />
+      </div>
+      <footer><span>Built as a portfolio demonstration of observable agent systems.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>
+    </main>
+  );
+}
