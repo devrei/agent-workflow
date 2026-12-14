@@ -7,6 +7,43 @@ export const INITIAL_NODES = Object.freeze({
   error: "waiting",
 });
 
+export const MAX_INPUT_CHARS = 300;
+export const BROWSER_REQUEST_LIMIT = 25;
+const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
+const REQUEST_HISTORY_KEY = "agent-workflow-request-history-v1";
+
+function requestHistory(storage, now) {
+  const stored = JSON.parse(storage.getItem(REQUEST_HISTORY_KEY) || "[]");
+  if (!Array.isArray(stored)) return [];
+  return stored.filter((timestamp) => (
+    Number.isFinite(timestamp) && timestamp > now - REQUEST_WINDOW_MS && timestamp <= now
+  ));
+}
+
+export function readBrowserQuota(storage, now = Date.now()) {
+  try {
+    const history = requestHistory(storage, now);
+    storage.setItem(REQUEST_HISTORY_KEY, JSON.stringify(history));
+    return { allowed: history.length < BROWSER_REQUEST_LIMIT, remaining: Math.max(0, BROWSER_REQUEST_LIMIT - history.length) };
+  } catch {
+    // Storage can be unavailable in privacy modes. The API remains the
+    // authoritative limit when a browser cannot persist its local quota.
+    return { allowed: true, remaining: null };
+  }
+}
+
+export function consumeBrowserQuota(storage, now = Date.now()) {
+  try {
+    const history = requestHistory(storage, now);
+    if (history.length >= BROWSER_REQUEST_LIMIT) return { allowed: false, remaining: 0 };
+    history.push(now);
+    storage.setItem(REQUEST_HISTORY_KEY, JSON.stringify(history));
+    return { allowed: true, remaining: BROWSER_REQUEST_LIMIT - history.length };
+  } catch {
+    return { allowed: true, remaining: null };
+  }
+}
+
 export function workflowSteps({ hasAudio, task, target, wantSpeech, mode }) {
   return [
     ...(hasAudio ? [["transcribe", "Ollama transcription"]] : []),

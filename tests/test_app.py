@@ -19,9 +19,13 @@ def clear_limits(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     main.recent_requests.clear()
     main.in_flight = 0
+    main.daily_request_date = None
+    main.daily_request_count = 0
     yield
     main.recent_requests.clear()
     main.in_flight = 0
+    main.daily_request_date = None
+    main.daily_request_count = 0
 
 
 def test_real_mcp_roundtrip():
@@ -319,6 +323,12 @@ def test_validation_and_unavailable_model(monkeypatch):
     assert "internal detail" not in response.text
 
 
+def test_text_input_is_limited_to_300_characters():
+    with TestClient(main.app) as client:
+        assert client.post("/api/ask", json={"question": "x" * 301}).status_code == 422
+        assert client.post("/api/workflow/stream", json={"question": "x" * 301}).status_code == 422
+
+
 def test_health():
     with TestClient(main.app) as client:
         assert client.get("/api/health").json() == {"status": "ok"}
@@ -333,3 +343,18 @@ def test_rate_limit_is_enforced(monkeypatch):
         for _ in range(10):
             assert client.post("/api/ask", json={"question": "Hello"}).status_code == 200
         assert client.post("/api/ask/stream", json={"question": "Hello"}).status_code == 429
+
+
+def test_daily_free_tier_limit_is_enforced(monkeypatch):
+    async def fake_agent(question):
+        return {"answer": "ok", "tools_used": [], "documents_provided": []}
+
+    monkeypatch.setattr(main, "run_agent", fake_agent)
+    with TestClient(main.app) as client:
+        for _ in range(25):
+            main.recent_requests.clear()
+            assert client.post("/api/ask", json={"question": "Hello"}).status_code == 200
+        main.recent_requests.clear()
+        response = client.post("/api/ask", json={"question": "Hello"})
+    assert response.status_code == 429
+    assert response.json()["detail"] == "The free demo has reached its daily request limit. Try again tomorrow."

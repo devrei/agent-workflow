@@ -1,11 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  BROWSER_REQUEST_LIMIT,
+  consumeBrowserQuota,
   friendlyRequestError,
+  readBrowserQuota,
   readNdjsonStream,
   responseErrorMessage,
   workflowSteps,
 } from "../lib/workflow.js";
+
+function memoryStorage() {
+  const values = new Map();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+}
+
+test("limits each browser to 25 runs in a rolling 24-hour window", () => {
+  const storage = memoryStorage();
+  const now = Date.UTC(2026, 11, 13);
+  for (let index = 0; index < BROWSER_REQUEST_LIMIT; index += 1) {
+    assert.deepEqual(consumeBrowserQuota(storage, now + index), {
+      allowed: true, remaining: BROWSER_REQUEST_LIMIT - index - 1,
+    });
+  }
+  assert.deepEqual(consumeBrowserQuota(storage, now + BROWSER_REQUEST_LIMIT), { allowed: false, remaining: 0 });
+  assert.deepEqual(readBrowserQuota(storage, now + BROWSER_REQUEST_LIMIT + 24 * 60 * 60 * 1000), {
+    allowed: true, remaining: BROWSER_REQUEST_LIMIT,
+  });
+});
 
 test("builds only the workflow steps used by the selected experience", () => {
   assert.deepEqual(workflowSteps({

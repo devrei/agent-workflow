@@ -10,6 +10,7 @@ import time
 import wave
 from collections import deque
 from collections.abc import AsyncIterator
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -35,14 +36,17 @@ if frontend_origin:
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "out"
 REQUESTS_PER_MINUTE = 10
+REQUESTS_PER_DAY = 25
 MAX_IN_FLIGHT = 2
 STREAM_HEADERS = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 recent_requests: deque[float] = deque()
 in_flight = 0
+daily_request_date: date | None = None
+daily_request_count = 0
 
 
 class Question(BaseModel):
-    question: str = Field(min_length=1, max_length=1000)
+    question: str = Field(min_length=1, max_length=300)
 
     @field_validator("question")
     @classmethod
@@ -55,7 +59,7 @@ class Question(BaseModel):
 
 class WorkflowRequest(BaseModel):
     task: Literal["assistant", "translator"] = "assistant"
-    question: str = Field(default="", max_length=1000)
+    question: str = Field(default="", max_length=300)
     audio: str | None = Field(default=None, max_length=900_000)
     source: Literal["en", "es"] = "en"
     target: Literal["en", "es"] = "en"
@@ -104,13 +108,23 @@ async def config():
 
 def reserve_request():
     """Apply the intentionally small, per-process limits used by this demo."""
-    global in_flight
+    global daily_request_count, daily_request_date, in_flight
     now = time.monotonic()
     while recent_requests and now - recent_requests[0] >= 60:
         recent_requests.popleft()
     if len(recent_requests) >= REQUESTS_PER_MINUTE or in_flight >= MAX_IN_FLIGHT:
         raise HTTPException(status_code=429, detail="Demo busy. Please try again shortly.")
+    today = datetime.now(timezone.utc).date()
+    if daily_request_date != today:
+        daily_request_date = today
+        daily_request_count = 0
+    if daily_request_count >= REQUESTS_PER_DAY:
+        raise HTTPException(
+            status_code=429,
+            detail="The free demo has reached its daily request limit. Try again tomorrow.",
+        )
     recent_requests.append(now)
+    daily_request_count += 1
     in_flight += 1
 
 

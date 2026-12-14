@@ -1,3 +1,5 @@
+import { BROWSER_REQUEST_LIMIT, MAX_INPUT_CHARS } from "../../../lib/workflow.js";
+
 const EXAMPLE_QUESTIONS = [
   "Which branch handles cold-chain logistics?",
   "Compare the Chicago and Denver offerings.",
@@ -15,6 +17,7 @@ export default function DemoForm({
   busy,
   hasAudio,
   backendReady,
+  remainingRequests,
   error,
   onTaskChange,
   onTargetChange,
@@ -51,12 +54,16 @@ export default function DemoForm({
       </div>}
       <textarea
         id="question"
-        maxLength={1000}
+        maxLength={MAX_INPUT_CHARS}
         value={question}
         disabled={disabled}
         onChange={(event) => onQuestionChange(event.target.value)}
         placeholder={task === "assistant" ? "Which branch handles cold-chain logistics?" : "Hello, how are you?"}
       />
+      <div className="input-limits" aria-live="polite">
+        <span>{question.length}/{MAX_INPUT_CHARS} characters</span>
+        <span>{remainingRequests === null ? `Up to ${BROWSER_REQUEST_LIMIT} runs per browser every 24 hours` : `${remainingRequests}/${BROWSER_REQUEST_LIMIT} browser runs remaining`}</span>
+      </div>
       <div className="controls">
         <button type="button" className="secondary" disabled={busy || processing || !backendReady} onClick={onToggleRecording}>{recording ? "Stop recording" : "🎙 Record voice"}</button>
         <label className="checkbox"><input type="checkbox" checked={wantSpeech} disabled={disabled} onChange={(event) => onSpeechChange(event.target.checked)} /> Spoken output</label>
@@ -65,7 +72,7 @@ export default function DemoForm({
         {processing ? "Processing recording..." : hasAudio ? "Recording ready (up to 20 seconds). Type to replace it." : mode === "hosted" ? "Hosted voice uses your browser; availability varies." : "Record up to 20 seconds; microphone access requires permission."}
       </p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button disabled={disabled || !backendReady} type="submit">{busy ? "Running workflow..." : !backendReady ? "Backend required" : "Run the workflow →"}</button>
+      <button disabled={disabled || !backendReady || remainingRequests === 0} type="submit">{busy ? "Running workflow..." : !backendReady ? "Backend required" : remainingRequests === 0 ? "Browser limit reached" : "Run the workflow →"}</button>
     </form>
   );
 }

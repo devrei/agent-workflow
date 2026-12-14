@@ -4,9 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { recordingToBase64 } from "../../audio.js";
 import {
+  BROWSER_REQUEST_LIMIT,
+  consumeBrowserQuota,
   friendlyRequestError,
   INITIAL_NODES,
+  MAX_INPUT_CHARS,
   readNdjsonStream,
+  readBrowserQuota,
   responseErrorMessage,
   workflowSteps,
 } from "../../../lib/workflow.js";
@@ -34,6 +38,7 @@ export default function DemoExperience() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [remainingRequests, setRemainingRequests] = useState(BROWSER_REQUEST_LIMIT);
   const recorder = useRef(null);
   const timer = useRef(null);
 
@@ -51,6 +56,7 @@ export default function DemoExperience() {
 
   useEffect(() => {
     const controller = new AbortController();
+    setRemainingRequests(readBrowserQuota(window.localStorage).remaining);
     fetch(`${API_URL}/api/config`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Configuration unavailable.");
@@ -88,7 +94,7 @@ export default function DemoExperience() {
       const recognition = new Recognition();
       recognition.lang = "en-US";
       recognition.onresult = (event) => {
-        setQuestion(event.results[0][0].transcript);
+        setQuestion(event.results[0][0].transcript.slice(0, MAX_INPUT_CHARS));
         setAudioInput("");
       };
       recognition.onerror = (event) => setError(`Browser speech recognition failed: ${event.error}.`);
@@ -152,6 +158,13 @@ export default function DemoExperience() {
       setError("Enter text or record your voice.");
       return;
     }
+    const quota = consumeBrowserQuota(window.localStorage);
+    if (!quota.allowed) {
+      setRemainingRequests(0);
+      setError("This browser has used its 25 demo runs for the last 24 hours. Try again later.");
+      return;
+    }
+    setRemainingRequests(quota.remaining);
 
     setSubmitted(true);
     setBusy(true);
@@ -228,7 +241,7 @@ export default function DemoExperience() {
   }
 
   function replaceText(nextQuestion) {
-    setQuestion(nextQuestion);
+    setQuestion(nextQuestion.slice(0, MAX_INPUT_CHARS));
     setAudioInput("");
     clearResult();
   }
@@ -259,7 +272,7 @@ export default function DemoExperience() {
         <DemoForm
           task={task} target={target} question={question} mode={mode} wantSpeech={wantSpeech}
           recording={recording} processing={processing} busy={busy} hasAudio={Boolean(audioInput)}
-          backendReady={backendReady} error={error} onTaskChange={changeTask}
+          backendReady={backendReady} remainingRequests={remainingRequests} error={error} onTaskChange={changeTask}
           onTargetChange={(value) => { setTarget(value); clearResult(); }} onQuestionChange={replaceText}
           onExample={replaceText} onToggleRecording={() => { if (!recording) clearResult(); toggleRecording(); }}
           onSpeechChange={(value) => { setWantSpeech(value); clearResult(); }} onSubmit={submit}
