@@ -245,8 +245,15 @@ export default function DemoExperience() {
         <p>Ask about the ten fictional business branches or translate text and speech. The backend graph reports each active step in real time.</p>
       </section>
       <p className={`notice ${mode === "unavailable" ? "notice-error" : ""}`}>
-        <strong>{mode === "local" ? "Local Ollama" : mode === "hosted" ? "Hosted Ollama" : mode === "unavailable" ? "Backend unavailable" : "Checking backend..."}</strong>
-        {mode === "unavailable" ? " · Connect the FastAPI service to run the interactive workflow." : <> · Don&apos;t enter private information. {mode === "hosted" ? "Browser speech recognition may send audio to the browser provider; text goes to the model provider." : "Local Ollama can also use cloud models."}</>}
+        <span>
+          <strong>{mode === "local" ? "Local Ollama" : mode === "hosted" ? "Hosted Ollama" : mode === "unavailable" ? "Backend unavailable" : "Checking backend..."}</strong>
+          {mode === "unavailable" ? " · Connect the FastAPI service to run the interactive workflow." : <> · Don&apos;t enter private information. {mode === "hosted" ? "Browser speech recognition may send audio to the browser provider; text goes to the model provider." : "Local Ollama can also use cloud models."}</>}
+        </span>
+        {mode === "hosted" && (
+          <span className="hosting-badge" title="The free API service may take up to a minute to wake after inactivity.">
+            API on Render · Free tier
+          </span>
+        )}
       </p>
       <div className="demo-grid">
         <DemoForm
