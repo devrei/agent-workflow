@@ -3,7 +3,7 @@ export const SITE_URL = "https://devrei.github.io/agent-workflow/";
 export const REPOSITORY_URL = "https://github.com/devrei/agent-workflow";
 export const DEFAULT_TITLE = "Agent Toolbench — Observable AI workflows";
 export const DEFAULT_DESCRIPTION = "Explore an observable agent workflow built with Next.js, FastAPI, LangGraph, MCP, and Ollama.";
-export const SOCIAL_IMAGE_URL = `${SITE_URL}social-preview.png`;
+export const SOCIAL_IMAGE_URL = `${SITE_URL}social-preview-v2.png`;
 
 export function buildPageMetadata({ title, description = DEFAULT_DESCRIPTION, path = "" } = {}) {
   const url = new URL(path, SITE_URL).toString();
