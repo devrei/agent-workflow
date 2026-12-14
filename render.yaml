@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: agent-toolbench-api
+    runtime: python
+    buildCommand: pip install .
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: OLLAMA_MODE
+        value: hosted
+      - key: OLLAMA_HOST
+        value: https://ollama.com
+      - key: OLLAMA_MODEL
+        sync: false
+      - key: OLLAMA_API_KEY
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false

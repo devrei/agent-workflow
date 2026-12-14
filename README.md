@@ -1,0 +1,84 @@
+# Agent Toolbench
+
+A small, standalone **Next.js**, **LangGraph**, **LangChain**, **MCP**, and **Ollama API** portfolio demo. The data is fictional; this project is not connected to a private application.
+
+```text
+Next.js browser -> FastAPI -> LangGraph
+                               ├─ MCP client -> local MCP document server
+                               └─ LangChain prompt -> Ollama API -> answer
+```
+
+The browser displays real streamed LangGraph node events as a list of workflow steps. The document assistant calls the MCP tool, then sends its documents and a LangChain prompt to Ollama; it does not let the model choose tools. The dataset contains ten fictional HelioWorks business branch profiles with distinct products, territories, pricing, sales contacts, and hours. The separate translator skips MCP. Optional English/Spanish translation, local speech transcription, and local speech synthesis appear as graph steps when used. Expected tool/model failures follow the graph's error branch. Unexpected failures are logged and reported without internal details. Model text and speech are returned once complete, not token-by-token. The listed documents are context provided to the model, not verified citations.
+
+## Project structure
+
+```text
+backend/
+  main.py          validated HTTP and NDJSON streaming boundary
+  graph.py         LangGraph nodes, routing and event projection
+  agent.py         MCP and Ollama clients plus response validation
+  mcp_server.py    one read-only tool over the fictional profiles
+frontend/
+  app/             routes and page-level presentation
+  app/components/  shared header and focused demo components
+  lib/             testable profile and stream utilities
+  data/            the ten business profiles used by UI and MCP
+  tests/           browser-independent JavaScript unit tests
+tests/             API, graph, validation and real MCP subprocess tests
+```
+
+The landing route is static and does not initialize the interactive workflow. The demo route owns client state, while its form and result panel remain presentational components. NDJSON parsing is kept outside React so chunk-boundary behavior can be tested directly.
+
+## Run locally
+
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 20.9+, and [Ollama](https://ollama.com/). Start Ollama and pull a local model. From this folder:
+
+```sh
+ollama pull qwen3:4b
+ollama pull lfm3-omni
+cd frontend
+npm ci
+npm run build
+cd ..
+uv sync
+uv run uvicorn backend.main:app --host 127.0.0.1 --port 18763
+```
+
+Open http://127.0.0.1:18763. Build the frontend **before** starting the API so FastAPI can serve the exported site. If that port is in use, choose another available port.
+
+Defaults are `OLLAMA_MODE=local`, `OLLAMA_HOST=http://localhost:11434`, `OLLAMA_MODEL=qwen3:4b`, and `OLLAMA_AUDIO_MODEL=lfm3-omni:latest`. The audio model must support both transcription and speech. Translation uses `OLLAMA_MODEL` by default; set `OLLAMA_TRANSLATION_MODEL` to choose another installed text model. The MCP server runs as a subprocess; no hosted demo service is needed. Local mode only connects to a loopback Ollama endpoint. For local inference, choose actual local models, not Ollama cloud models.
+
+Select **Document assistant** or **Translator**, choose English or Spanish output, and type or record in English for up to 20 seconds. For example, ask which branch handles cold-chain logistics, which offerings fit a retailer, or where to route a multi-region engagement. The translator defaults to Spanish output; the document assistant defaults to English. Spanish results include the English input or answer for comparison; translations can still be inaccurate or behave unexpectedly. Local audio is converted to 16 kHz WAV in the browser, processed by local Ollama, and optionally returned for playback in the selected output language. The microphone requires permission and HTTPS or localhost. This is a turn-based demo, not continuous real-time interpretation.
+
+For frontend development with `npm run dev`, run the API separately, set `FRONTEND_ORIGIN=http://localhost:3000` when starting the API, and set `NEXT_PUBLIC_API_URL=http://127.0.0.1:18763` when starting Next.js.
+
+## Deploy later: GitHub Pages + Render
+
+1. Copy **this folder's contents** into a new standalone GitHub repository. Review the files and commit only what you intend to publish.
+2. Create a Render Python web service from the repository. You can use `render.yaml` as a blueprint, or set:
+   - Build: `pip install .`
+   - Start: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+   - Environment: `OLLAMA_MODE=hosted`, `OLLAMA_HOST=https://ollama.com`, `OLLAMA_MODEL=<available cloud model>`, `OLLAMA_API_KEY=<your key>`, and `FRONTEND_ORIGIN=https://<your-github-username>.github.io`.
+3. In the GitHub repository, set the Actions **repository variable** `NEXT_PUBLIC_API_URL` to the Render service URL (e.g. `https://example.onrender.com`). This URL is public; do not put secrets in `NEXT_PUBLIC_` variables. Enable GitHub Pages with **GitHub Actions** as the source.
+4. Push to `main` or run the included **Deploy frontend** workflow. It builds and publishes the Next.js static export. It automatically sets the project base path for GitHub Pages.
+
+`FRONTEND_ORIGIN` is the exact Pages **origin**, without a repository path or trailing slash. Configure the Render URL and credentials in their respective dashboards; this scaffold does not deploy anything automatically until you publish and configure it. The hosted MCP server remains a local subprocess of the Render API service.
+
+Render cannot reach Ollama on your computer via `localhost`: it refers to the Render service itself. Hosted mode uses [Ollama Cloud](https://docs.ollama.com/cloud) or another HTTPS Ollama-compatible service and requires an API key. Ollama Cloud's audio endpoints returned 404 when checked, so hosted voice uses the browser's Web Speech recognition and speech synthesis instead, outside the LangGraph workflow. Recognition availability and language/voice quality vary by browser, and recognition may send audio to the browser provider. Typing remains available. Hosted translation uses the configured Ollama text model. Model availability, account limits, costs, and Render availability depend on your provider and plan. Variables in `.env.example` are examples; set them in your shell or hosting dashboard. This app does not load `.env` automatically.
+
+## Test
+
+```sh
+uv run --group dev pytest
+cd frontend && npm ci && npm test && npm run build
+```
+
+Backend tests exercise input validation, graph events, rate limits, profile contracts and a real MCP subprocess with a test double for Ollama. Frontend tests cover WAV encoding, profile URLs, workflow-step selection, streamed NDJSON chunk boundaries and user-facing network errors. They do not prove cloud credentials or deployment. The documents page and MCP server read the same `frontend/data/documents.json` file.
+
+## Public deployment and privacy
+
+In hosted mode, text and the fictional documents are sent to the configured model provider. Browser speech recognition may also send audio to a separate browser-selected provider. In local mode, audio, text, and generated speech are sent to the configured local Ollama server; local Ollama can itself use cloud models, so choose local models for local inference. Do not submit private data. No recording, prompt, user input, or answer is intentionally stored by this application; consult your hosting, browser, and model providers' data policies.
+
+The sample uses a **per-process**, global limit of 10 requests per minute and at most two concurrent requests. It resets on restart and does not coordinate across workers or instances. It is not abuse protection or a spending guarantee. Use one worker, set provider-side spending/usage caps, and add a shared rate limiter, access controls, and monitoring before relying on a public paid service. MCP only reads the bundled fictional data and exposes no filesystem or shell tool.
+
+Review all files, dependency licenses, history, and secrets before publishing. Do not copy private code, assets, prompts, or credentials into the public repository. Choose a license appropriate for work you own.
