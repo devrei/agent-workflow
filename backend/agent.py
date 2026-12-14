@@ -11,6 +11,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
 
+from backend.provider_guard import ProviderBudgetError, reserve_hosted_model_call
+
 SERVER_PATH = Path(__file__).with_name("mcp_server.py")
 PROMPT = ChatPromptTemplate.from_messages([
     (
@@ -138,11 +140,13 @@ async def chat(prompt_messages, *, translation: bool = False) -> str:
         "options": {"num_predict": 350, **({"temperature": 0} if translation else {})},
     }
     try:
+        if ollama_mode() == "hosted":
+            await reserve_hosted_model_call(host, headers)
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(f"{host}/api/chat", json=payload, headers=headers)
             response.raise_for_status()
             body = response.json()
-    except (httpx.HTTPError, ValueError) as error:
+    except (httpx.HTTPError, ProviderBudgetError, ValueError) as error:
         raise AgentError("Ollama is unavailable or returned an invalid response.") from error
     if not isinstance(body, dict) or not isinstance(body.get("message"), dict):
         raise AgentError("Ollama returned an invalid response.")

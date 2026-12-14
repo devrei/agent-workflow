@@ -16,5 +16,11 @@ services:
         sync: false
       - key: OLLAMA_API_KEY
         sync: false
+      - key: OLLAMA_MAX_MODEL_CALLS_PER_DAY
+        value: "25"
+      - key: OLLAMA_MIN_BALANCE_USD
+        value: "0.25"
+      - key: OLLAMA_ESTIMATED_MAX_CALL_USD
+        value: "0.02"
       - key: FRONTEND_ORIGIN
         sync: false

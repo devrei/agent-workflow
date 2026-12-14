@@ -11,12 +11,18 @@ from fastapi.testclient import TestClient
 from backend import main
 from backend.agent import AgentError, ask_ollama, is_profile_document, read_documents, translate_text
 from backend.graph import initial_node, next_after_answer, next_after_translate, stream_agent
+from backend.provider_guard import reset_provider_guard
 
 
 @pytest.fixture(autouse=True)
 def clear_limits(monkeypatch):
-    for key in ("OLLAMA_MODE", "OLLAMA_HOST", "OLLAMA_MODEL", "OLLAMA_API_KEY"):
+    for key in (
+        "OLLAMA_MODE", "OLLAMA_HOST", "OLLAMA_MODEL", "OLLAMA_API_KEY",
+        "OLLAMA_MAX_MODEL_CALLS_PER_DAY", "OLLAMA_MIN_BALANCE_USD",
+        "OLLAMA_ESTIMATED_MAX_CALL_USD",
+    ):
         monkeypatch.delenv(key, raising=False)
+    reset_provider_guard()
     main.recent_requests.clear()
     main.in_flight = 0
     main.daily_request_date = None
@@ -26,6 +32,7 @@ def clear_limits(monkeypatch):
     main.in_flight = 0
     main.daily_request_date = None
     main.daily_request_count = 0
+    reset_provider_guard()
 
 
 def test_real_mcp_roundtrip():
