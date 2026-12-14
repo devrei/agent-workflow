@@ -16,6 +16,7 @@ import {
 } from "../../../lib/workflow.js";
 import DemoForm from "./DemoForm.js";
 import WorkflowPanel from "./WorkflowPanel.js";
+import { sanitizeUserInput } from "../../../lib/sanitize.js";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
@@ -39,6 +40,7 @@ export default function DemoExperience() {
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [remainingRequests, setRemainingRequests] = useState(BROWSER_REQUEST_LIMIT);
+  const [sanitizationNotice, setSanitizationNotice] = useState("");
   const recorder = useRef(null);
   const timer = useRef(null);
 
@@ -51,6 +53,7 @@ export default function DemoExperience() {
     setBrowserPlayback(false);
     setError("");
     setSubmitted(false);
+    setSanitizationNotice("");
     window.speechSynthesis?.cancel();
   }
 
@@ -153,10 +156,15 @@ export default function DemoExperience() {
       setError("The AI backend is not connected. Start the local API or configure the hosted API URL.");
       return;
     }
-    const text = question.trim();
+    const sanitized = sanitizeUserInput(question);
+    const text = sanitized.text.trim().slice(0, MAX_INPUT_CHARS);
     if (!text && !audioInput) {
       setError("Enter text or record your voice.");
       return;
+    }
+    if (sanitized.categories.length) {
+      setQuestion(text);
+      setSanitizationNotice(`Removed before sending: ${sanitized.categories.join(", ")}.`);
     }
     const quota = consumeBrowserQuota(window.localStorage);
     if (!quota.allowed) {
@@ -272,7 +280,8 @@ export default function DemoExperience() {
         <DemoForm
           task={task} target={target} question={question} mode={mode} wantSpeech={wantSpeech}
           recording={recording} processing={processing} busy={busy} hasAudio={Boolean(audioInput)}
-          backendReady={backendReady} remainingRequests={remainingRequests} error={error} onTaskChange={changeTask}
+          backendReady={backendReady} remainingRequests={remainingRequests} error={error}
+          sanitizationNotice={sanitizationNotice} onTaskChange={changeTask}
           onTargetChange={(value) => { setTarget(value); clearResult(); }} onQuestionChange={replaceText}
           onExample={replaceText} onToggleRecording={() => { if (!recording) clearResult(); toggleRecording(); }}
           onSpeechChange={(value) => { setWantSpeech(value); clearResult(); }} onSubmit={submit}

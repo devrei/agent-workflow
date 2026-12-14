@@ -9,6 +9,7 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
 from backend import agent
+from backend.sanitization import sanitize_text
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,8 @@ async def transcribe_node(state: GraphState) -> dict:
         audio = state.get("audio")
         if not audio:
             raise agent.AgentError("Audio is missing.")
-        return {"question": await agent.transcribe_audio(audio, state.get("source", "en"))}
+        transcript = await agent.transcribe_audio(audio, state.get("source", "en"))
+        return {"question": sanitize_text(transcript).strip()[:300]}
     except agent.AgentError:
         logger.exception("Transcription failed")
         return {"error": True}

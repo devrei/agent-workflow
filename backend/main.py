@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.agent import AgentError, ollama_mode
 from backend.graph import run_agent, stream_agent
+from backend.sanitization import sanitize_text
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Agent Toolbench")
@@ -51,7 +52,7 @@ class Question(BaseModel):
     @field_validator("question")
     @classmethod
     def question_not_blank(cls, value: str) -> str:
-        value = value.strip()
+        value = sanitize_text(value).strip()[:300]
         if not value:
             raise ValueError("Enter a question.")
         return value
@@ -67,7 +68,7 @@ class WorkflowRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_input(self):
-        self.question = self.question.strip()
+        self.question = sanitize_text(self.question).strip()[:300]
         if bool(self.question) == bool(self.audio):
             raise ValueError("Provide either text or a voice recording.")
         return self

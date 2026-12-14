@@ -323,6 +323,19 @@ def test_validation_and_unavailable_model(monkeypatch):
     assert "internal detail" not in response.text
 
 
+def test_api_sanitizes_input_before_the_workflow(monkeypatch):
+    async def sanitized_agent(question):
+        assert question == "Contact [email] or [phone] with [secret]."
+        return {"answer": "ok", "tools_used": [], "documents_provided": []}
+
+    monkeypatch.setattr(main, "run_agent", sanitized_agent)
+    with TestClient(main.app) as client:
+        response = client.post("/api/ask", json={
+            "question": "Contact person@example.com or 415-555-2671 with token=very-secret-token.",
+        })
+    assert response.status_code == 200
+
+
 def test_text_input_is_limited_to_300_characters():
     with TestClient(main.app) as client:
         assert client.post("/api/ask", json={"question": "x" * 301}).status_code == 422

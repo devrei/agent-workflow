@@ -18,6 +18,7 @@ export default function DemoForm({
   hasAudio,
   backendReady,
   remainingRequests,
+  sanitizationNotice,
   error,
   onTaskChange,
   onTargetChange,
@@ -49,6 +50,9 @@ export default function DemoForm({
         <label><input type="radio" name="target" value="es" checked={target === "es"} onChange={() => onTargetChange("es")} /> Spanish</label>
       </fieldset>
       <label htmlFor="question">{task === "assistant" ? "Ask about the documents in English" : `Translate your English text or speech to ${target === "es" ? "Spanish" : "English"}`}</label>
+      <p className="sanitization-disclosure">
+        <strong>Automatic sanitization:</strong> Email addresses, phone numbers, web links, payment-card numbers, API keys or tokens, and common explicit language are replaced before processing. Detection is best-effort; do not enter private information.
+      </p>
       {task === "assistant" && <div className="prompt-examples" aria-label="Example questions">
         {EXAMPLE_QUESTIONS.map((prompt) => <button key={prompt} type="button" disabled={disabled} onClick={() => onExample(prompt)}>{prompt}</button>)}
       </div>}
@@ -64,6 +68,7 @@ export default function DemoForm({
         <span>{question.length}/{MAX_INPUT_CHARS} characters</span>
         <span>{remainingRequests === null ? `Up to ${BROWSER_REQUEST_LIMIT} runs per browser every 24 hours` : `${remainingRequests}/${BROWSER_REQUEST_LIMIT} browser runs remaining`}</span>
       </div>
+      {sanitizationNotice && <p className="sanitization-result" role="status">{sanitizationNotice}</p>}
       <div className="controls">
         <button type="button" className="secondary" disabled={busy || processing || !backendReady} onClick={onToggleRecording}>{recording ? "Stop recording" : "🎙 Record voice"}</button>
         <label className="checkbox"><input type="checkbox" checked={wantSpeech} disabled={disabled} onChange={(event) => onSpeechChange(event.target.checked)} /> Spoken output</label>
