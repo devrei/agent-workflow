@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { profileSlug, profiles } from "../profileData.js";
+import { buildPageMetadata } from "../../lib/site.js";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Business profiles",
   description: "Browse the ten fictional HelioWorks branch profiles used by the Agent Toolbench demo.",
-};
+  path: "documents/",
+});
 
 export default function Documents() {
   return (

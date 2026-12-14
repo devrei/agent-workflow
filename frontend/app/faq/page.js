@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { buildPageMetadata } from "../../lib/site.js";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "FAQ",
   description: "Recruiter and engineering questions about Agent Toolbench.",
-};
+  path: "faq/",
+});
 
 const questions = [
   ["What does this project demonstrate?", "It demonstrates full-stack agent engineering: a Next.js experience, a validated FastAPI boundary, explicit LangGraph orchestration, constrained MCP retrieval, local or hosted model inference, and node-level streaming feedback."],

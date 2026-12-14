@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { findProfile, profileSlug, profiles } from "../../profileData.js";
+import { buildPageMetadata } from "../../../lib/site.js";
 
 export function generateStaticParams() {
   return profiles.map((profile) => ({ slug: profileSlug(profile) }));
@@ -10,10 +11,11 @@ export async function generateMetadata({ params }) {
   const { slug } = await params;
   const profile = findProfile(slug);
   if (!profile) return { title: "Profile not found" };
-  return {
+  return buildPageMetadata({
     title: `${profile.branch} branch`,
     description: `Fictional HelioWorks ${profile.branch} business profile for ${profile.specialty}.`,
-  };
+    path: `documents/${slug}/`,
+  });
 }
 
 export default async function ProfilePage({ params }) {

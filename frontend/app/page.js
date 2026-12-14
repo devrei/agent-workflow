@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { buildPageMetadata } from "../lib/site.js";
+
+export const metadata = buildPageMetadata();
 
 export default function Home() {
   return (

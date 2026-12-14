@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { buildPageMetadata } from "../../lib/site.js";
 
-export const metadata = {
+export const metadata = buildPageMetadata({
   title: "Technology",
   description: "Explore the architecture and engineering decisions behind Agent Toolbench.",
-};
+  path: "technology/",
+});
 
 const layers = [
   { number: "01", title: "Experience", tech: "Next.js · React", copy: "A static-exportable interface captures text or voice, consumes streamed workflow events, and makes system state legible." },
