@@ -15,6 +15,33 @@ export const BROWSER_REQUEST_LIMIT = 25;
 const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
 const REQUEST_HISTORY_KEY = "agent-workflow-request-history-v1";
 
+const STAGE_INTEGRATIONS = Object.freeze({
+  input: [["FastAPI", "validation"]],
+  transcribe: [["Ollama audio API", "transcription"]],
+  documents: [["MCP", "document retrieval"]],
+  answer: [["Ollama API", "inference"]],
+  propose: [["Ollama API", "proposal"]],
+  approval: [["LangGraph", "checkpoint"]],
+  execute: [["Internal only", "simulation"]],
+  translate: [["Ollama API", "translation"]],
+  speak: [["Ollama audio API", "speech"]],
+});
+
+export function stageIntegrations(stage, mode = "local") {
+  const integrations = (STAGE_INTEGRATIONS[stage] || []).map(([service, purpose]) => ({
+    service, purpose,
+  }));
+  if (stage === "input") {
+    integrations.push(mode === "hosted"
+      ? { service: "Upstash", purpose: "request lease" }
+      : { service: "Process memory", purpose: "request limit" });
+  }
+  if (mode === "hosted" && ["answer", "propose", "translate"].includes(stage)) {
+    integrations.push({ service: "Upstash", purpose: "model budget" });
+  }
+  return integrations;
+}
+
 function requestHistory(storage, now) {
   const stored = JSON.parse(storage.getItem(REQUEST_HISTORY_KEY) || "[]");
   if (!Array.isArray(stored)) return [];

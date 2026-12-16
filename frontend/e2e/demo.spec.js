@@ -113,10 +113,15 @@ test("pauses a proposed action until a human approves it", async ({ page }) => {
   });
 
   await page.goto("/demo/");
+  await expect(page.getByLabel("Integration checkpoints")).toContainText("LaunchDarkly");
+  await expect(page.getByLabel("Integration checkpoints")).toContainText("OTel → Grafana");
   await page.getByRole("radio", { name: /Approval workflow/ }).check();
   await page.getByLabel("Describe a fictional action for review").fill("Prepare an Atlanta pilot.");
   await page.getByRole("button", { name: "Run the workflow →" }).click();
 
+  await expect(page.getByLabel("Integrations used by documents")).toContainText("MCP");
+  await expect(page.getByLabel("Integrations used by propose")).toContainText("Ollama API");
+  await expect(page.getByLabel("Integrations used by approval")).toContainText("LangGraph");
   await expect(page.getByText("Atlanta: prepare a fictional monitored-lane pilot for review.")).toBeVisible();
   await expect(page.getByText("approval requested")).toBeVisible();
   await page.getByRole("button", { name: "Approve simulation" }).click();

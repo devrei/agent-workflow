@@ -1,3 +1,15 @@
+import { stageIntegrations } from "../../../lib/workflow.js";
+
+function IntegrationTags({ stage, mode }) {
+  return <span className="node-integrations" aria-label={`Integrations used by ${stage}`}>
+    {stageIntegrations(stage, mode).map(({ service, purpose }) => (
+      <span className="integration-chip" key={`${service}-${purpose}`}>
+        <strong>{service}</strong><em>{purpose}</em>
+      </span>
+    ))}
+  </span>;
+}
+
 export default function WorkflowPanel({
   steps,
   nodes,
@@ -16,15 +28,30 @@ export default function WorkflowPanel({
   audit,
   busy,
   onDecision,
+  mode,
 }) {
   return (
     <div className="workflow-column">
       <section className="graph-section" aria-label="Live workflow">
         <div className="section-heading"><h2>Live workflow</h2><span>LANGGRAPH</span></div>
-        <p className="hint">Nodes update as the backend executes them. Browser speech runs outside the graph.</p>
+        <p className="hint">Each node shows the service used at that stage. Optional hosted integrations apply when configured; browser speech runs outside the graph.</p>
+        <div className="integration-map" aria-label="Integration checkpoints">
+          <div><small>PRE-RUN</small><strong>LaunchDarkly</strong><span>feature gates</span></div>
+          <div><small>ADMISSION</small><strong>Upstash</strong><span>limits + leases</span></div>
+          <div><small>THROUGHOUT</small><strong>OTel → Grafana</strong><span>traces + metrics</span></div>
+          <div><small>BROWSER</small><strong>Amplitude</strong><span>lifecycle events</span></div>
+        </div>
         <ol className="workflow-list" role="list" aria-live="polite">
-          <li className="node start"><b aria-hidden="true">01</b><span>Input</span><small>{submitted ? "Submitted" : "Ready"}</small></li>
-          {steps.map(([name, label], index) => <li className={`node ${nodes[name]}`} key={name}><b aria-hidden="true">{String(index + 2).padStart(2, "0")}</b><span>{label}</span><small>{nodes[name]}</small></li>)}
+          <li className="node start">
+            <b aria-hidden="true">01</b>
+            <span className="node-content"><span className="node-title">Input</span><IntegrationTags stage="input" mode={mode} /></span>
+            <small>{submitted ? "Submitted" : "Ready"}</small>
+          </li>
+          {steps.map(([name, label], index) => <li className={`node ${nodes[name]}`} key={name}>
+            <b aria-hidden="true">{String(index + 2).padStart(2, "0")}</b>
+            <span className="node-content"><span className="node-title">{label}</span><IntegrationTags stage={name} mode={mode} /></span>
+            <small>{nodes[name]}</small>
+          </li>)}
         </ol>
         <p className={`error-path ${nodes.error === "failed" ? "visible" : ""}`}>Error path · workflow stopped</p>
       </section>

@@ -136,11 +136,22 @@ audio { display: block; max-width: 100%; margin-top: 1rem; }
 .section-heading span, .hint { color: #75807b; }
 .section-heading span { font: .58rem "DM Mono", monospace; letter-spacing: .1em; }
 .hint { margin: .4rem 0 1rem; font-size: .72rem; }
+.integration-map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin: 0 0 1rem; }
+.integration-map > div { min-width: 0; padding: .65rem .7rem; border-left: 2px solid #486453; background: #0d1210; }
+.integration-map small, .integration-map strong, .integration-map span { display: block; }
+.integration-map small { margin-bottom: .3rem; color: #6f7b75; font: .52rem "DM Mono", monospace; letter-spacing: .08em; }
+.integration-map strong { overflow-wrap: anywhere; font-size: .68rem; }
+.integration-map span { margin-top: .15rem; color: #7f8a84; font-size: .61rem; }
 .workflow-list { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
 .node { display: flex; min-width: 0; gap: .8rem; align-items: center; padding: .8rem; border: 1px solid #2d3732; border-radius: 8px; background: #0d1210; }
-.node b { color: var(--green); font: 500 .58rem "DM Mono", monospace; }
-.node span { flex: 1; font-size: .75rem; font-weight: 700; }
-.node small { color: #6e7974; font: .6rem "DM Mono", monospace; text-transform: uppercase; }
+.node > b { flex: 0 0 auto; color: var(--green); font: 500 .58rem "DM Mono", monospace; }
+.node-content { display: grid; flex: 1; min-width: 0; gap: .42rem; }
+.node-title { font-size: .75rem; font-weight: 700; }
+.node > small { flex: 0 0 auto; color: #6e7974; font: .6rem "DM Mono", monospace; text-transform: uppercase; }
+.node-integrations { display: flex; flex-wrap: wrap; gap: .28rem; }
+.integration-chip { display: inline-flex; align-items: center; gap: .28rem; width: fit-content; padding: .23rem .38rem; border: 1px solid #34443b; border-radius: 4px; color: #8fa096; background: #121a16; font-size: .54rem; font-weight: 400; }
+.integration-chip strong { color: #b8c8be; font: 600 .54rem "DM Mono", monospace; }
+.integration-chip em { color: #718078; font-style: normal; }
 .node.running { border-color: #659675; background: #17251c; box-shadow: 0 0 0 3px rgba(101,150,117,.13); }
 .node.complete { border-color: #3f6d50; background: #122018; }
 .node.paused { border-color: #b58a45; background: #2a2113; }
@@ -332,9 +343,15 @@ html[data-theme="light"] button:hover { background: #0d512b; }
 html[data-theme="light"] button.secondary { color: #294435; border-color: #c8d2ca; background: #edf1ee; }
 html[data-theme="light"] .section-heading span,
 html[data-theme="light"] .hint { color: #6f7b74; }
+html[data-theme="light"] .integration-map > div { border-color: #79a488; background: #f5f8f6; }
+html[data-theme="light"] .integration-map small,
+html[data-theme="light"] .integration-map span { color: #65736b; }
 html[data-theme="light"] .node { border-color: #d5ddd7; background: #f8faf8; }
-html[data-theme="light"] .node b { color: #17683a; }
-html[data-theme="light"] .node small { color: #6d7972; }
+html[data-theme="light"] .node > b { color: #17683a; }
+html[data-theme="light"] .node > small { color: #6d7972; }
+html[data-theme="light"] .integration-chip { color: #526158; border-color: #cad7ce; background: #edf4ef; }
+html[data-theme="light"] .integration-chip strong { color: #284b36; }
+html[data-theme="light"] .integration-chip em { color: #65736b; }
 html[data-theme="light"] .node.running { border-color: #70a581; background: #eaf5ed; box-shadow: 0 0 0 3px rgba(80,145,101,.12); }
 html[data-theme="light"] .node.complete { border-color: #85b393; background: #edf8f0; }
 html[data-theme="light"] .node.paused { border-color: #c8a25b; background: #fff8e8; }
@@ -413,6 +430,7 @@ html[data-theme="light"] .profile-contact-card > small { color: #6b7870; }
   .capability-strip strong { margin-top: .7rem; }
   .demo-intro { grid-template-columns: 1fr; gap: 1rem; padding-top: 5rem; }
   .experience-options { grid-template-columns: 1fr; }
+  .integration-map { grid-template-columns: 1fr; }
   .inner-page { padding-top: 4rem; }
   .back-link { margin-bottom: 3rem; }
   .inner-page .page-intro { margin-bottom: 3.5rem; }
