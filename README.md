@@ -1,68 +1,297 @@
 # Agent Toolbench
 
-A small, standalone **Next.js**, **LangGraph**, **LangChain**, **MCP**, and **Ollama API** portfolio demo. The data is fictional; this project is not connected to a private application.
+An observable AI-workflow portfolio project built with **Next.js**, **FastAPI**,
+**LangGraph**, **LangChain**, **MCP**, and **Ollama**. It shows what an agent is
+doing, where data travels, and where operational controls apply instead of
+hiding everything behind a chat box.
 
-```text
-Next.js browser -> FastAPI -> LangGraph
-                               ├─ MCP client -> local MCP document server
-                               └─ LangChain prompt -> Ollama API -> answer
+**[Live demo](https://devrei.github.io/agent-workflow/demo/)** ·
+**[Architecture](https://devrei.github.io/agent-workflow/technology/)** ·
+**[Fictional source data](https://devrei.github.io/agent-workflow/documents/)** ·
+**[API health](https://agent-toolbench-api.onrender.com/api/health)**
+
+> All business profiles and actions are fictional. Approval resumes a
+> simulation only; it never writes to an external business system.
+
+## System at a glance
+
+```mermaid
+flowchart LR
+    User([User])
+
+    subgraph Browser["Browser · GitHub Pages"]
+        UI["Next.js UI"]
+        Speech["Web Speech APIs<br/>hosted voice"]
+    end
+
+    subgraph Render["Render · Python service"]
+        API["FastAPI boundary<br/>validate · sanitize · stream NDJSON"]
+        Flags["Feature decisions"]
+        Limits["Request and model budgets"]
+
+        subgraph Graphs["LangGraph orchestration"]
+            MainGraph["Assistant and translator graph"]
+            ApprovalGraph["Approval graph<br/>interrupt · checkpoint · resume"]
+        end
+
+        MCP["Local MCP subprocess<br/>one read-only document tool"]
+        Profiles[("10 fictional profiles")]
+    end
+
+    Ollama["Ollama API<br/>local or hosted model"]
+    LD["LaunchDarkly<br/>kill switches"]
+    Redis["Upstash Redis<br/>shared limits"]
+    Grafana["Grafana Cloud<br/>traces and metrics"]
+    Amplitude["Amplitude<br/>content-free events"]
+
+    User --> UI
+    UI -->|"HTTPS"| API
+    API -->|"streamed node events"| UI
+    UI --- Speech
+    API --> Flags
+    API --> Limits
+    API --> MainGraph
+    API --> ApprovalGraph
+    MainGraph --> MCP
+    ApprovalGraph --> MCP
+    MCP --> Profiles
+    MainGraph --> Ollama
+    ApprovalGraph --> Ollama
+
+    Flags -. "anonymous context" .-> LD
+    Limits -. "atomic counters" .-> Redis
+    API -. "content-free telemetry" .-> Grafana
+    UI -. "allowlisted events" .-> Amplitude
 ```
 
-The browser displays real streamed LangGraph node events as a list of workflow steps. The document assistant calls the MCP tool, then sends its documents and a LangChain prompt to Ollama; it does not let the model choose tools. A separate approval workflow drafts a fictional action, pauses at a native LangGraph interrupt, and resumes only after a human approves or rejects it. Approved execution is simulated and never writes to an external system. The dataset contains ten fictional HelioWorks business branch profiles with distinct products, territories, pricing, sales contacts, and hours. The separate translator skips MCP. Optional English/Spanish translation, local speech transcription, and local speech synthesis appear as graph steps when used. Expected tool/model failures follow the graph's error branch. Unexpected failures are logged and reported without internal details. Model text and speech are returned once complete, not token-by-token. The listed documents are context provided to the model, not verified citations.
+The **solid path** is the application. The **dotted paths** are optional
+delivery and observability integrations. Local development still works when
+those four integrations are absent.
 
-## Project structure
+## The three interactive workflows
+
+```mermaid
+flowchart TD
+    Input["Validated text or voice input"] --> Choice{"Experience"}
+
+    Choice -->|"Document assistant"| Docs1["Read profiles through MCP"]
+    Docs1 --> Answer["Generate grounded answer"]
+    Answer --> OptionalTranslation{"Spanish output?"}
+    OptionalTranslation -->|"Yes"| TranslateAnswer["Translate answer"]
+    OptionalTranslation -->|"No"| Result1["Stream result"]
+    TranslateAnswer --> Result1
+
+    Choice -->|"Translator"| TranslateInput["Translate supplied text"]
+    TranslateInput --> Result2["Stream result"]
+
+    Choice -->|"Approval workflow"| Docs2["Read profiles through MCP"]
+    Docs2 --> Proposal["Draft fictional action"]
+    Proposal --> Pause["Interrupt and checkpoint"]
+    Pause --> Decision{"Human decision"}
+    Decision -->|"Approve"| Simulate["Simulate action"]
+    Decision -->|"Reject"| Skip["Skip action"]
+    Simulate --> Audit["Return audit trail"]
+    Skip --> Audit
+```
+
+### Human-in-the-loop approval
+
+```mermaid
+sequenceDiagram
+    actor Person
+    participant UI as Next.js UI
+    participant API as FastAPI
+    participant Graph as LangGraph
+    participant MCP as MCP server
+    participant Model as Ollama
+
+    Person->>UI: Describe a fictional action
+    UI->>API: POST /api/workflow/stream
+    API->>Graph: Start approval graph
+    Graph->>MCP: Read allowlisted profiles
+    MCP-->>Graph: Fictional documents
+    Graph->>Model: Draft proposal
+    Model-->>Graph: Proposed action
+    Graph-->>API: interrupt(proposal)
+    API-->>UI: approval_required + opaque ID
+    UI-->>Person: Show proposal and audit events
+    Person->>UI: Approve or reject
+    UI->>API: POST /api/approval/{id}/decision
+    API->>Graph: Command(resume=decision)
+    alt approved
+        Graph-->>API: Simulated completion
+    else rejected
+        Graph-->>API: Execution skipped
+    end
+    API-->>UI: Result + content-free audit trail
+```
+
+The checkpoint is intentionally process-local and short-lived:
+
+- opaque IDs expire after 15 minutes;
+- each workflow accepts exactly one decision;
+- completed, failed, expired, and evicted checkpoints are removed;
+- a Render restart or another instance cannot resume the checkpoint.
+
+A production action system would also need authentication, authorization,
+durable shared checkpoints, idempotency, and a real audited action layer.
+
+## Integration map
+
+| Integration | Why it exists | What it receives | Configuration | Failure behavior |
+|---|---|---|---|---|
+| **LaunchDarkly** | Remotely disables hosted AI, translation, or voice | Anonymous visitor key and three evaluations | Render secret | Hosted AI fails closed if the configured SDK cannot initialize |
+| **Upstash Redis** | Coordinates minute, daily, concurrent, and model-call limits | Counter keys and TTLs; never content | Render secret | Requests fail closed when configured Redis is unavailable |
+| **Grafana Cloud** | Receives OpenTelemetry traces and workflow metrics | Low-cardinality metadata; never prompt, answer, audio, or documents | Render secret | Export problems do not become workflow content |
+| **Amplitude** | Shows whether demos start, complete, or fail | Four event names and safe properties | GitHub variable | Disabled without a key or when Do Not Track is enabled |
+
+### LaunchDarkly kill switches
+
+| Flag key | Protects | On | Off |
+|---|---|---:|---:|
+| `hosted-ai-enabled` | All paid hosted inference | `true` | `false` |
+| `translator-enabled` | Translator experience | `true` | `false` |
+| `voice-workflow-enabled` | Voice controls and API paths | `true` | `false` |
+
+Evaluation happens on the FastAPI server. Hiding a browser control is never
+treated as authorization.
+
+### Upstash limit flow
+
+```mermaid
+flowchart LR
+    Request["Accepted API request"] --> Reserve{"Atomic Redis reserve"}
+    Reserve -->|"minute limit"| Busy["429 · try shortly"]
+    Reserve -->|"daily limit"| Daily["429 · try tomorrow"]
+    Reserve -->|"concurrency limit"| Busy
+    Reserve -->|"lease granted"| Workflow["Run graph"]
+    Workflow --> Provider{"Hosted model call?"}
+    Provider -->|"Yes"| Budget["Atomic model-day budget"]
+    Provider -->|"No"| Finish["Finish"]
+    Budget --> Finish
+    Finish --> Release["Release active lease"]
+```
+
+The browser keeps a rolling 24-hour count for user feedback, but the API is
+authoritative. Upstash coordinates limits across restarts and instances. When
+it is absent, the demo uses a process-local fallback.
+
+### Grafana telemetry path
+
+```mermaid
+flowchart LR
+    FastAPI["FastAPI requests"] --> OTel["OpenTelemetry SDK"]
+    HTTP["Outbound HTTP"] --> OTel
+    Nodes["LangGraph node spans"] --> OTel
+    Workflows["Workflow and approval metrics"] --> OTel
+    OTel --> OTLP["OTLP · HTTP/protobuf"]
+    OTLP --> Grafana["Grafana Cloud"]
+```
+
+Useful trace names include `agent.workflow`, `agent.approval.start`,
+`agent.approval.resume`, and `agent.node.*`. Metrics cover workflow runs,
+duration, approval decisions, and approval wait time.
+
+### Amplitude event boundary
+
+Only these browser events pass through the analytics wrapper:
+
+```text
+demo_configured
+workflow_started
+workflow_completed
+workflow_failed
+```
+
+Autocapture is off. The property allowlist covers task, language, input type,
+mode, speech requested, feature booleans, and a generic failure reason. Prompt,
+answer, audio, document, and tool content are excluded.
+
+## Where configuration belongs
+
+```mermaid
+flowchart TB
+    subgraph GitHub["GitHub variables · public at build time"]
+        PublicAPI["NEXT_PUBLIC_API_URL"]
+        PublicAmplitude["NEXT_PUBLIC_AMPLITUDE_API_KEY"]
+    end
+
+    subgraph Render["Render environment · server-side"]
+        ModelSecret["OLLAMA_API_KEY"]
+        LDSecret["LAUNCHDARKLY_SDK_KEY"]
+        RedisSecret["UPSTASH_REDIS_REST_TOKEN"]
+        OTelSecret["OTEL_EXPORTER_OTLP_HEADERS"]
+        ServerConfig["mode · hosts · models · endpoints · limits"]
+    end
+
+    GitHub --> Pages["Static Next.js build"]
+    Render --> Service["FastAPI service"]
+```
+
+Never put server credentials in a `NEXT_PUBLIC_` variable. See
+[`.env.example`](.env.example) for the full contract and
+[`render.yaml`](render.yaml) for the hosted service shape.
+
+## Technology by responsibility
+
+| Layer | Technology | Responsibility |
+|---|---|---|
+| Experience | Next.js 16, React 19 | Static pages, demo state, browser audio, streamed progress |
+| HTTP boundary | FastAPI, Pydantic | Validation, sanitization, CORS, limits, NDJSON transport |
+| Orchestration | LangGraph | Nodes, routing, errors, interrupts, checkpoints, resume |
+| Prompts | LangChain Core | Templates for answers, translation, and proposals |
+| Tool protocol | MCP | One deterministic, read-only document tool |
+| Inference | Ollama API | Local-first models or hosted text inference |
+| Shared controls | LaunchDarkly, Upstash | Kill switches, leases, and model budgets |
+| Observability | OpenTelemetry, Grafana, Amplitude | Operational and product signals without content |
+| Delivery | GitHub Actions, Pages, Render | Test, build, static hosting, and API hosting |
+
+## Local and hosted modes
+
+| Concern | Local mode | Hosted mode |
+|---|---|---|
+| Frontend | FastAPI static files or Next.js dev server | GitHub Pages static export |
+| API | Local FastAPI | Render FastAPI service |
+| Text model | Loopback Ollama | HTTPS Ollama-compatible provider |
+| MCP | Local Python subprocess | Subprocess inside Render |
+| Speech | Local Ollama audio | Browser Web Speech APIs |
+| Limits | Process-local unless Upstash is set | Upstash shared limits |
+| Checkpoints | In-memory | In-memory; lost on restart or cross-instance resume |
+
+Hosted browser speech may send audio to the browser-selected provider. Typed
+text goes to the configured model provider. Render cannot reach a developer's
+local Ollama through `localhost`.
+
+## Repository map
 
 ```text
 backend/
-  main.py          validated HTTP and NDJSON streaming boundary
-  graph.py         LangGraph nodes, routing and event projection
-  approval.py      checkpointed human-approval graph and ephemeral audit trail
+  main.py          FastAPI validation, limits, CORS, and NDJSON streaming
+  graph.py         assistant/translator graph and event projection
+  approval.py      interrupt, checkpoint, replay protection, and audit events
   agent.py         MCP and Ollama clients plus response validation
-  mcp_server.py    one read-only tool over the fictional profiles
+  mcp_server.py    one read-only tool over fictional profiles
+  feature_flags.py server-side LaunchDarkly evaluation
+  rate_limit.py    Upstash Lua scripts and shared leases
+  telemetry.py     content-free OpenTelemetry spans and metrics
 frontend/
   app/             routes and page-level presentation
-  app/components/  shared header and focused demo components
-  lib/             testable profile and stream utilities
-  data/            the ten business profiles used by UI and MCP
-  tests/           browser-independent JavaScript unit tests
-tests/             API, graph, validation and real MCP subprocess tests
+  app/components/  focused demo components
+  lib/             stream, sanitization, profile, and analytics utilities
+  data/            profiles shared by UI and MCP
+  tests/           browser-independent JavaScript tests
+  e2e/             Playwright user journeys
+tests/             API, graph, integration, and MCP subprocess tests
 ```
 
-The landing route is static and does not initialize the interactive workflow. The demo route owns client state, while its form and result panel remain presentational components. NDJSON parsing is kept outside React so chunk-boundary behavior can be tested directly.
-
-## Optional delivery, limits, and telemetry integrations
-
-The local application works without cloud integrations. Hosted deployments may
-enable four independent boundaries:
-
-- **LaunchDarkly** evaluates `hosted-ai-enabled`, `translator-enabled`, and
-  `voice-workflow-enabled` on the FastAPI server. The browser receives only the
-  resulting booleans. Paid hosted inference is blocked server-side when its flag
-  is off; hiding a browser control is never treated as authorization.
-- **Upstash Redis** replaces process-local request counters with an atomic,
-  shared per-minute, daily, and concurrent request lease, and coordinates the
-  hosted model's daily call budget across instances. If Upstash credentials are
-  configured but unavailable, new requests fail closed instead of silently
-  bypassing the shared limit.
-- **OpenTelemetry** instruments FastAPI, outbound HTTP, content-free LangGraph
-  node spans, and low-cardinality workflow count and duration metrics. Set
-  standard `OTEL_EXPORTER_OTLP_*` variables to send telemetry to Grafana Cloud
-  or another OTLP backend. Prompts, answers, audio, document bodies, and
-  credentials are never telemetry attributes.
-- **Amplitude** records only `demo_configured`, `workflow_started`,
-  `workflow_completed`, and `workflow_failed` from the browser. Autocapture is
-  disabled, Do Not Track is respected, and the allowlist excludes prompts,
-  answers, audio, tool results, and credentials.
-
-Copy the relevant values from `.env.example`. Keep `LAUNCHDARKLY_SDK_KEY`,
-`UPSTASH_REDIS_REST_TOKEN`, and `OTEL_EXPORTER_OTLP_HEADERS` in server-side
-hosting secrets. `NEXT_PUBLIC_AMPLITUDE_API_KEY` is intentionally public and
-must be provided as a GitHub Actions repository variable when building Pages.
-Use anonymous targeting contexts only; this demo does not need user profiles.
+The documents page and MCP server read the same
+`frontend/data/documents.json`. The landing page is static and does not
+initialize the interactive workflow.
 
 ## Run locally
 
-Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 20.9+, and [Ollama](https://ollama.com/). Start Ollama and pull a local model. From this folder:
+Requirements: Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 22, and
+[Ollama](https://ollama.com/).
 
 ```sh
 ollama pull qwen3:4b
@@ -75,41 +304,83 @@ uv sync
 uv run uvicorn backend.main:app --host 127.0.0.1 --port 18763
 ```
 
-Open http://127.0.0.1:18763. Build the frontend **before** starting the API so FastAPI can serve the exported site. If that port is in use, choose another available port.
+Open <http://127.0.0.1:18763>. Build the frontend before starting FastAPI so
+it can serve the static export.
 
-Defaults are `OLLAMA_MODE=local`, `OLLAMA_HOST=http://localhost:11434`, `OLLAMA_MODEL=qwen3:4b`, and `OLLAMA_AUDIO_MODEL=lfm3-omni:latest`. The audio model must support both transcription and speech. Translation uses `OLLAMA_MODEL` by default; set `OLLAMA_TRANSLATION_MODEL` to choose another installed text model. The MCP server runs as a subprocess; no hosted demo service is needed. Local mode only connects to a loopback Ollama endpoint. For local inference, choose actual local models, not Ollama cloud models.
+```text
+OLLAMA_MODE=local
+OLLAMA_HOST=http://localhost:11434
+OLLAMA_MODEL=qwen3:4b
+OLLAMA_AUDIO_MODEL=lfm3-omni:latest
+```
 
-Select **Document assistant**, **Translator**, or **Approval workflow**. The first two support English text or up to 20 seconds of speech plus optional Spanish output. The approval workflow accepts English text, drafts a fictional follow-up action from the MCP documents, and pauses for an explicit approve or reject decision. Its opaque checkpoint ID and content-free audit events live in process memory for 15 minutes; a server restart, expiration, or another service instance invalidates the pending decision. Production use would require a durable shared checkpointer, authentication, and authorization. Local audio is converted to 16 kHz WAV in the browser, processed by local Ollama, and optionally returned for playback in the selected output language. The microphone requires permission and HTTPS or localhost. This is a turn-based demo, not continuous real-time interpretation.
+The local boundary rejects non-loopback Ollama hosts. For separate frontend
+development, run the API and `npm run dev`, then set:
 
-For frontend development with `npm run dev`, run the API separately, set `FRONTEND_ORIGIN=http://localhost:3000` when starting the API, and set `NEXT_PUBLIC_API_URL=http://127.0.0.1:18763` when starting Next.js.
+```text
+FRONTEND_ORIGIN=http://localhost:3000
+NEXT_PUBLIC_API_URL=http://127.0.0.1:18763
+```
 
-## Deploy later: GitHub Pages + Render
+## Live deployment
 
-1. Copy **this folder's contents** into a new standalone GitHub repository. Review the files and commit only what you intend to publish.
-2. Create a Render Python web service from the repository. You can use `render.yaml` as a blueprint, or set:
-   - Build: `pip install .`
-   - Start: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-   - Environment: `OLLAMA_MODE=hosted`, `OLLAMA_HOST=https://ollama.com`, `OLLAMA_MODEL=<available cloud model>`, `OLLAMA_API_KEY=<dedicated demo key>`, `OLLAMA_MAX_MODEL_CALLS_PER_DAY=25`, `OLLAMA_MIN_BALANCE_USD=0.25`, `OLLAMA_ESTIMATED_MAX_CALL_USD=0.02`, and `FRONTEND_ORIGIN=https://<your-github-username>.github.io`.
-3. In the GitHub repository, set the Actions **repository variable** `NEXT_PUBLIC_API_URL` to the Render service URL (e.g. `https://example.onrender.com`). This URL is public; do not put secrets in `NEXT_PUBLIC_` variables. Enable GitHub Pages with **GitHub Actions** as the source.
-4. Push to `main` or run the included **Deploy frontend** workflow. It builds and publishes the Next.js static export. It automatically sets the project base path for GitHub Pages.
+```mermaid
+flowchart LR
+    Push["Push to main"] --> CI["GitHub Actions<br/>unit · e2e · backend tests"]
+    CI --> Build["Next.js static export"]
+    Build --> Pages["GitHub Pages"]
+    Push --> Render["Render deployment"]
+    Render --> API["FastAPI service"]
+    Pages --> API
+```
 
-`FRONTEND_ORIGIN` is the exact Pages **origin**, without a repository path or trailing slash. Configure the Render URL and credentials in their respective dashboards; this scaffold does not deploy anything automatically until you publish and configure it. The hosted MCP server remains a local subprocess of the Render API service.
-
-Render cannot reach Ollama on your computer via `localhost`: it refers to the Render service itself. Hosted mode uses [Ollama Cloud](https://docs.ollama.com/cloud) or another HTTPS Ollama-compatible service and requires an API key. Ollama Cloud's audio endpoints returned 404 when checked, so hosted voice uses the browser's Web Speech recognition and speech synthesis instead, outside the LangGraph workflow. Recognition availability and language/voice quality vary by browser, and recognition may send audio to the browser provider. Typing remains available. Hosted translation uses the configured Ollama text model. Model availability, account limits, costs, and Render availability depend on your provider and plan. Variables in `.env.example` are examples; set them in your shell or hosting dashboard. This app does not load `.env` automatically.
+The workflow publishes the frontend only after its test job passes. Render
+builds with `pip install .` and starts Uvicorn using `render.yaml`. Free hosting
+may cold-start after inactivity.
 
 ## Test
 
 ```sh
 uv run --group dev pytest
-cd frontend && npm ci && npm test && npm run build
+cd frontend
+npm ci
+npm test
+npm run build
+npm run test:e2e
 ```
 
-Backend tests exercise input validation, graph events, approval pause/resume and replay protection, rate limits, profile contracts, and a real MCP subprocess with a test double for Ollama. Frontend and Playwright tests cover the approval UI, WAV encoding, profile URLs, workflow-step selection, streamed NDJSON chunk boundaries, and user-facing network errors. They do not prove cloud credentials or deployment. The documents page and MCP server read the same `frontend/data/documents.json` file.
+Tests cover validation, routing, streamed events, limits, provider guards,
+approval pause/resume and replay protection, profile contracts, a real MCP
+subprocess, analytics boundaries, static routes, and browser journeys. Live
+provider dashboards require separate smoke tests.
 
-## Public deployment and privacy
+## Safety and privacy
 
-In hosted mode, text and the fictional documents are sent to the configured model provider. Browser speech recognition may also send audio to a separate browser-selected provider. In local mode, audio, text, and generated speech are sent to the configured local Ollama server; local Ollama can itself use cloud models, so choose local models for local inference. Before model processing, the browser and API replace recognized email addresses, phone numbers, links, payment-card numbers that pass a checksum, API keys or tokens, and common explicit language with neutral markers. This is best-effort pattern matching, not a guarantee that all sensitive content will be found. Do not submit private data. No recording, prompt, user input, or answer is intentionally stored by this application; consult your hosting, browser, and model providers' data policies.
+- Browser and API sanitizers perform best-effort replacement of recognized
+  email addresses, phone numbers, links, valid payment-card numbers, API keys
+  or tokens, and common explicit language.
+- Input is limited to 300 characters. Voice recordings are bounded and
+  validated as mono 16 kHz PCM before local audio processing.
+- MCP exposes no shell or general filesystem tool. It reads one validated JSON
+  collection, and the model does not choose arbitrary tools.
+- Expected failures follow a visible graph error path. Unexpected details stay
+  in server logs.
+- No prompt, recording, answer, or document body is intentionally stored by
+  the app or added to analytics and telemetry.
+- Hosted text and fictional documents go to the configured model provider.
+  Provider, browser, hosting, and observability retention policies still apply.
 
-Text input is limited to 300 characters. The browser records up to 25 submissions in a rolling 24-hour window using local storage, and the API applies a shared **per-process** ceiling of 25 accepted requests per UTC day, 10 requests per minute, and at most two concurrent requests. Hosted inference separately counts actual provider calls, including translation calls, and stops after `OLLAMA_MAX_MODEL_CALLS_PER_DAY`. For direct Ollama cloud access, `OLLAMA_MIN_BALANCE_USD` enables a cached balance check that fails closed if the balance cannot be verified or has reached the configured reserve. Each accepted call also subtracts `OLLAMA_ESTIMATED_MAX_CALL_USD` from the cached balance until the provider balance refreshes, preventing a burst of concurrent calls from relying on the same balance. Browser storage can be cleared, and process-local counters reset when Render restarts or spins the service down; they do not coordinate across workers or instances. Automatic credit replenishment must be managed in the provider account. These controls are not a spending guarantee. Use one worker, keep automatic replenishment off, set provider-side spending limits where available, and add a durable shared rate limiter, access controls, and monitoring before relying on a public paid service. MCP only reads the bundled fictional data and exposes no filesystem or shell tool.
+## Intentional limitations
 
-Review all files, dependency licenses, history, and secrets before publishing. Do not copy private code, assets, prompts, or credentials into the public repository. Choose a license appropriate for work you own.
+This is a portfolio demonstration, not a production action platform:
+
+- approval checkpoints are ephemeral and process-local;
+- there are no user accounts or authorization rules;
+- browser quotas can be cleared and are only a usability boundary;
+- shared limits and budgets reduce risk but are not a spending guarantee;
+- hosted voice depends on browser support;
+- supplied documents are model context, not verified citations;
+- generated answers and translations can be inaccurate.
+
+Review dependencies, licenses, history, hosting settings, provider budgets, and
+secrets before adapting this project for real data or users.
