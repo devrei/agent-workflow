@@ -24,3 +24,19 @@ services:
         value: "0.02"
       - key: FRONTEND_ORIGIN
         sync: false
+      - key: LAUNCHDARKLY_SDK_KEY
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: UPSTASH_KEY_PREFIX
+        value: agent-toolbench
+      - key: OTEL_SERVICE_NAME
+        value: agent-toolbench-api
+      - key: OTEL_EXPORTER_OTLP_PROTOCOL
+        value: http/protobuf
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false

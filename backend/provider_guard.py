@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 
 import httpx
 
+from backend import rate_limit
+from backend.rate_limit import SharedLimitError
+
 
 class ProviderBudgetError(Exception):
     """Raised before inference when a configured usage boundary is closed."""
@@ -80,6 +83,12 @@ async def reserve_hosted_model_call(host: str, headers: dict[str, str]) -> None:
             _model_call_count = 0
         if _model_call_count >= daily_limit:
             raise ProviderBudgetError("The hosted model has reached its daily call limit.")
+
+        if rate_limit.configured():
+            try:
+                await rate_limit.reserve_model_call(daily_limit)
+            except SharedLimitError as error:
+                raise ProviderBudgetError(str(error)) from error
 
         if minimum_balance:
             if provider_host != "ollama.com":

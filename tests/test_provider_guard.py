@@ -24,6 +24,19 @@ def test_counts_actual_model_calls(monkeypatch):
         asyncio.run(provider_guard.reserve_hosted_model_call("https://ollama.com", {}))
 
 
+def test_uses_shared_model_budget_when_upstash_is_configured(monkeypatch):
+    limits = []
+
+    async def reserve(daily_limit):
+        limits.append(daily_limit)
+
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "token")
+    monkeypatch.setattr(provider_guard.rate_limit, "reserve_model_call", reserve)
+    asyncio.run(provider_guard.reserve_hosted_model_call("https://ollama.com", {}))
+    assert limits == [25]
+
+
 def test_checks_and_caches_ollama_balance(monkeypatch):
     calls = 0
 

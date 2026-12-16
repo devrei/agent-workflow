@@ -2,6 +2,7 @@
 
 import logging
 import base64
+import time
 from collections.abc import AsyncIterator
 from typing import NotRequired, TypedDict
 
@@ -10,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 
 from backend import agent
 from backend.sanitization import sanitize_text
+from backend.telemetry import record_workflow, span
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +36,8 @@ async def transcribe_node(state: GraphState) -> dict:
         audio = state.get("audio")
         if not audio:
             raise agent.AgentError("Audio is missing.")
-        transcript = await agent.transcribe_audio(audio, state.get("source", "en"))
+        with span("agent.node.transcribe", **{"agent.source_language": state.get("source", "en")}):
+            transcript = await agent.transcribe_audio(audio, state.get("source", "en"))
         return {"question": sanitize_text(transcript).strip()[:300]}
     except agent.AgentError:
         logger.exception("Transcription failed")
@@ -44,7 +47,8 @@ async def transcribe_node(state: GraphState) -> dict:
 async def documents_node(state: GraphState) -> dict:
     get_stream_writer()({"type": "node", "node": "documents", "status": "running"})
     try:
-        return {"documents": await agent.read_documents()}
+        with span("agent.node.documents", **{"agent.tool": "list_demo_documents"}):
+            return {"documents": await agent.read_documents()}
     except agent.AgentError:
         logger.exception("MCP document retrieval failed")
         return {"error": True}
@@ -53,7 +57,8 @@ async def documents_node(state: GraphState) -> dict:
 async def answer_node(state: GraphState) -> dict:
     get_stream_writer()({"type": "node", "node": "answer", "status": "running"})
     try:
-        return {"answer": await agent.ask_ollama(state["question"], state["documents"])}
+        with span("agent.node.answer", **{"agent.document_count": len(state["documents"])}):
+            return {"answer": await agent.ask_ollama(state["question"], state["documents"])}
     except agent.AgentError:
         logger.exception("Ollama generation failed")
         return {"error": True}
@@ -63,10 +68,11 @@ async def translate_node(state: GraphState) -> dict:
     get_stream_writer()({"type": "node", "node": "translate", "status": "running"})
     try:
         original_text = state.get("answer", state["question"])
-        return {
-            "original_text": original_text,
-            "answer": await agent.translate_text(original_text, state.get("target", "en")),
-        }
+        with span("agent.node.translate", **{"agent.target_language": state.get("target", "en")}):
+            return {
+                "original_text": original_text,
+                "answer": await agent.translate_text(original_text, state.get("target", "en")),
+            }
     except agent.AgentError:
         logger.exception("Translation failed")
         return {"error": True}
@@ -75,7 +81,8 @@ async def translate_node(state: GraphState) -> dict:
 async def speak_node(state: GraphState) -> dict:
     get_stream_writer()({"type": "node", "node": "speak", "status": "running"})
     try:
-        return {"speech": await agent.synthesize_speech(state["answer"])}
+        with span("agent.node.speak"):
+            return {"speech": await agent.synthesize_speech(state["answer"])}
     except agent.AgentError:
         logger.exception("Speech generation failed")
         return {"error": True}
@@ -151,7 +158,7 @@ def build_graph():
 graph = build_graph()
 
 
-async def stream_agent(
+async def _stream_agent_events(
     question: str, *, task: str = "assistant", target: str = "en",
     source: str = "en", audio: bytes | None = None, speak: bool = False,
 ) -> AsyncIterator[dict]:
@@ -190,6 +197,31 @@ async def stream_agent(
     except Exception:
         logger.exception("Graph execution failed")
         yield {"type": "error", "message": "The AI or demo tools are unavailable."}
+
+
+async def stream_agent(
+    question: str, *, task: str = "assistant", target: str = "en",
+    source: str = "en", audio: bytes | None = None, speak: bool = False,
+) -> AsyncIterator[dict]:
+    """Trace one complete workflow without recording its user-provided content."""
+    started = time.monotonic()
+    status = "completed"
+    with span("agent.workflow", **{
+        "agent.task": task,
+        "agent.target_language": target,
+        "agent.has_audio": bool(audio),
+        "agent.speech_requested": speak,
+        "agent.streaming": True,
+    }):
+        try:
+            async for event in _stream_agent_events(
+                question, task=task, target=target, source=source, audio=audio, speak=speak,
+            ):
+                if event.get("type") == "error":
+                    status = "failed"
+                yield event
+        finally:
+            record_workflow(task=task, status=status, duration=time.monotonic() - started)
 
 
 async def run_agent(question: str) -> dict:

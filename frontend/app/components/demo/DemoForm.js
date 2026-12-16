@@ -11,6 +11,7 @@ export default function DemoForm({
   target,
   question,
   mode,
+  features,
   wantSpeech,
   recording,
   processing,
@@ -39,7 +40,7 @@ export default function DemoForm({
             <span><strong>Document assistant</strong><small>Ask a question about the demo documents.</small></span>
           </label>
           <label className={`choice ${task === "translator" ? "selected" : ""}`}>
-            <input type="radio" name="experience" value="translator" checked={task === "translator"} onChange={() => onTaskChange("translator")} />
+            <input type="radio" name="experience" value="translator" checked={task === "translator"} disabled={!features.translator} onChange={() => onTaskChange("translator")} />
             <span><strong>Translator</strong><small>Translate English text or speech.</small></span>
           </label>
         </div>
@@ -70,8 +71,8 @@ export default function DemoForm({
       </div>
       {sanitizationNotice && <p className="sanitization-result" role="status">{sanitizationNotice}</p>}
       <div className="controls">
-        <button type="button" className="secondary" disabled={busy || processing || !backendReady} onClick={onToggleRecording}>{recording ? "Stop recording" : "🎙 Record voice"}</button>
-        <label className="checkbox"><input type="checkbox" checked={wantSpeech} disabled={disabled} onChange={(event) => onSpeechChange(event.target.checked)} /> Spoken output</label>
+        <button type="button" className="secondary" disabled={busy || processing || !backendReady || !features.voice} onClick={onToggleRecording}>{recording ? "Stop recording" : "🎙 Record voice"}</button>
+        <label className="checkbox"><input type="checkbox" checked={wantSpeech && features.voice} disabled={disabled || !features.voice} onChange={(event) => onSpeechChange(event.target.checked)} /> Spoken output</label>
       </div>
       <p className="hint" aria-live="polite">
         {processing ? "Processing recording..." : hasAudio ? "Recording ready (up to 20 seconds). Type to replace it." : mode === "hosted" ? "Hosted voice uses your browser; availability varies." : "Record up to 20 seconds; microphone access requires permission."}

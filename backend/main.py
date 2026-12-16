@@ -14,15 +14,19 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.agent import AgentError, ollama_mode
+from backend.feature_flags import FeatureFlags, evaluate_flags
 from backend.graph import run_agent, stream_agent
+from backend import rate_limit
+from backend.rate_limit import SharedLimitError
 from backend.sanitization import sanitize_text
+from backend.telemetry import configure as configure_telemetry, span
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Agent Toolbench")
@@ -32,8 +36,9 @@ if frontend_origin:
         CORSMiddleware,
         allow_origins=[frontend_origin],
         allow_methods=["POST", "GET"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Toolbench-Visitor"],
     )
+configure_telemetry(app)
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "out"
 REQUESTS_PER_MINUTE = 10
@@ -98,16 +103,20 @@ async def health():
     return {"status": "ok"}
 
 
+def flags_for(request: Request) -> FeatureFlags:
+    return evaluate_flags(request.headers.get("X-Toolbench-Visitor"))
+
+
 @app.get("/api/config")
-async def config():
+async def config(request: Request):
     try:
-        return {"mode": ollama_mode()}
+        return {"mode": ollama_mode(), "features": flags_for(request).public()}
     except AgentError:
         logger.exception("Invalid model configuration")
         raise HTTPException(status_code=503, detail="Model mode is not configured correctly.")
 
 
-def reserve_request():
+def reserve_local_request():
     """Apply the intentionally small, per-process limits used by this demo."""
     global daily_request_count, daily_request_date, in_flight
     now = time.monotonic()
@@ -129,46 +138,85 @@ def reserve_request():
     in_flight += 1
 
 
-def release_request():
+def release_local_request():
     global in_flight
     in_flight -= 1
 
 
-async def encode_events(events: AsyncIterator[dict]):
+async def reserve_request() -> str:
+    """Use shared limits when configured and retain the tested local fallback."""
+    if rate_limit.configured():
+        try:
+            await rate_limit.reserve(
+                per_minute=REQUESTS_PER_MINUTE, per_day=REQUESTS_PER_DAY,
+                max_active=MAX_IN_FLIGHT,
+            )
+        except SharedLimitError as error:
+            raise HTTPException(status_code=429, detail=str(error)) from error
+        return "upstash"
+    reserve_local_request()
+    return "local"
+
+
+async def release_request(lease: str) -> None:
+    if lease == "upstash":
+        try:
+            await rate_limit.release()
+        except SharedLimitError:
+            logger.exception("Could not release the shared request lease")
+    else:
+        release_local_request()
+
+
+async def encode_events(events: AsyncIterator[dict], lease: str):
     """Serialize graph events as NDJSON and always release the request slot."""
     try:
         async for event in events:
             yield json.dumps(event) + "\n"
     finally:
-        release_request()
+        await release_request(lease)
 
 
-def stream_response(events: AsyncIterator[dict]) -> StreamingResponse:
+def stream_response(events: AsyncIterator[dict], lease: str) -> StreamingResponse:
     return StreamingResponse(
-        encode_events(events), media_type="application/x-ndjson", headers=STREAM_HEADERS,
+        encode_events(events, lease), media_type="application/x-ndjson", headers=STREAM_HEADERS,
     )
 
 
 @app.post("/api/ask")
-async def ask(data: Question):
-    reserve_request()
+async def ask(data: Question, request: Request):
+    flags = flags_for(request)
+    if ollama_mode() == "hosted" and not flags.hosted_ai:
+        raise HTTPException(status_code=503, detail="Hosted AI is temporarily disabled.")
+    lease = await reserve_request()
     try:
-        return await run_agent(data.question)
+        with span("agent.workflow", **{"agent.task": "assistant", "agent.streaming": False}):
+            return await run_agent(data.question)
     except AgentError:
         logger.exception("Agent request failed")
         raise HTTPException(status_code=503, detail="The AI or demo tools are unavailable.")
     finally:
-        release_request()
+        await release_request(lease)
 
 
 @app.post("/api/ask/stream")
-async def ask_stream(data: Question):
-    reserve_request()
-    return stream_response(stream_agent(data.question))
+async def ask_stream(data: Question, request: Request):
+    flags = flags_for(request)
+    if ollama_mode() == "hosted" and not flags.hosted_ai:
+        raise HTTPException(status_code=503, detail="Hosted AI is temporarily disabled.")
+    lease = await reserve_request()
+    return stream_response(stream_agent(data.question), lease)
 
 
 @app.post("/api/workflow/stream")
-async def workflow_stream(data: WorkflowRequest):
+async def workflow_stream(data: WorkflowRequest, request: Request):
+    flags = flags_for(request)
+    if data.task == "translator" and not flags.translator:
+        raise HTTPException(status_code=503, detail="Translation is temporarily disabled.")
+    if (data.audio or data.speak) and not flags.voice:
+        raise HTTPException(status_code=503, detail="Voice features are temporarily disabled.")
+    if ollama_mode() == "hosted" and not flags.hosted_ai:
+        raise HTTPException(status_code=503, detail="Hosted AI is temporarily disabled.")
     audio = None
     if data.audio:
         try:
@@ -183,12 +231,12 @@ async def workflow_stream(data: WorkflowRequest):
             raise HTTPException(status_code=503, detail="Model mode is not configured correctly.") from error
         if mode != "local":
             raise HTTPException(status_code=400, detail="Use browser speech in hosted mode.")
-    reserve_request()
+    lease = await reserve_request()
     return stream_response(
         stream_agent(
             data.question, task=data.task, target=data.target, source=data.source,
             audio=audio, speak=data.speak,
-        )
+        ), lease
     )
 
 
