@@ -11,6 +11,11 @@ export default function WorkflowPanel({
   audioOutput,
   browserPlayback,
   onBrowserPlayback,
+  proposal,
+  workflowId,
+  audit,
+  busy,
+  onDecision,
 }) {
   return (
     <div className="workflow-column">
@@ -23,6 +28,16 @@ export default function WorkflowPanel({
         </ol>
         <p className={`error-path ${nodes.error === "failed" ? "visible" : ""}`}>Error path · workflow stopped</p>
       </section>
+      {proposal && <section className="approval-card" aria-live="polite">
+        <p className="eyebrow">HUMAN CHECKPOINT</p>
+        <h2>Review the proposed action</h2>
+        <p>{proposal}</p>
+        {workflowId && <div className="approval-actions">
+          <button type="button" disabled={busy} onClick={() => onDecision(true)}>Approve simulation</button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => onDecision(false)}>Reject</button>
+        </div>}
+        <small>This demo never writes to an external business system.</small>
+      </section>}
       <section className={`answer ${answer ? "has-answer" : "answer-empty"}`} aria-live="polite">
         {answer ? <>
           <h2>{task === "translator" ? "Translation" : "Answer"}</h2>
@@ -39,6 +54,10 @@ export default function WorkflowPanel({
           <div><p className="eyebrow">AI RESPONSE</p><h2>The answer will appear here.</h2><p>Run the workflow to generate an answer from the fictional business profiles.</p></div>
         </>}
       </section>
+      {audit.length > 0 && <section className="audit-trail" aria-label="Decision audit trail">
+        <div className="section-heading"><h2>Audit trail</h2><span>CONTENT-FREE</span></div>
+        <ol>{audit.map((item, index) => <li key={`${item.event}-${index}`}><span>{item.event.replaceAll("_", " ")}</span><time dateTime={item.at}>{item.at}</time></li>)}</ol>
+      </section>}
     </div>
   );
 }

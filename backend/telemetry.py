@@ -24,6 +24,12 @@ _workflow_runs = _meter.create_counter(
 _workflow_duration = _meter.create_histogram(
     "agent_toolbench.workflow.duration", unit="s", description="Workflow duration",
 )
+_approval_decisions = _meter.create_counter(
+    "agent_toolbench.approval.decisions", description="Human approval decisions",
+)
+_approval_wait = _meter.create_histogram(
+    "agent_toolbench.approval.wait", unit="s", description="Time from proposal start to decision",
+)
 
 
 def configure(app) -> None:
@@ -64,3 +70,10 @@ def record_workflow(*, task: str, status: str, duration: float) -> None:
     attributes = {"agent.task": task, "agent.status": status}
     _workflow_runs.add(1, attributes)
     _workflow_duration.record(duration, attributes)
+
+
+def record_approval_decision(*, approved: bool, duration: float) -> None:
+    """Record a content-free, low-cardinality approval outcome."""
+    attributes = {"agent.decision": "approved" if approved else "rejected"}
+    _approval_decisions.add(1, attributes)
+    _approval_wait.record(duration, attributes)

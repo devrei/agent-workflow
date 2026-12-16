@@ -45,6 +45,14 @@ test("builds only the workflow steps used by the selected experience", () => {
   assert.deepEqual(workflowSteps({
     hasAudio: false, task: "translator", target: "es", wantSpeech: true, mode: "hosted",
   }), [["translate", "Translation"]]);
+  assert.deepEqual(workflowSteps({
+    hasAudio: false, task: "approval", target: "en", wantSpeech: false, mode: "hosted",
+  }), [
+    ["documents", "MCP documents"],
+    ["propose", "Draft proposal"],
+    ["approval", "Human approval"],
+    ["execute", "Simulated action"],
+  ]);
 });
 
 test("parses NDJSON when JSON records cross network chunk boundaries", async () => {

@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import main
+from backend import approval, main
 from backend.agent import AgentError, ask_ollama, is_profile_document, read_documents, translate_text
 from backend.graph import initial_node, next_after_answer, next_after_translate, stream_agent
 from backend.feature_flags import FeatureFlags
@@ -25,6 +25,7 @@ def clear_limits(monkeypatch):
     ):
         monkeypatch.delenv(key, raising=False)
     reset_provider_guard()
+    approval.clear_sessions()
     main.recent_requests.clear()
     main.in_flight = 0
     main.daily_request_date = None
@@ -35,6 +36,7 @@ def clear_limits(monkeypatch):
     main.daily_request_date = None
     main.daily_request_count = 0
     reset_provider_guard()
+    approval.clear_sessions()
 
 
 def test_real_mcp_roundtrip():

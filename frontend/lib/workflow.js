@@ -2,6 +2,9 @@ export const INITIAL_NODES = Object.freeze({
   transcribe: "waiting",
   documents: "waiting",
   answer: "waiting",
+  propose: "waiting",
+  approval: "waiting",
+  execute: "waiting",
   translate: "waiting",
   speak: "waiting",
   error: "waiting",
@@ -45,6 +48,12 @@ export function consumeBrowserQuota(storage, now = Date.now()) {
 }
 
 export function workflowSteps({ hasAudio, task, target, wantSpeech, mode }) {
+  if (task === "approval") return [
+    ["documents", "MCP documents"],
+    ["propose", "Draft proposal"],
+    ["approval", "Human approval"],
+    ["execute", "Simulated action"],
+  ];
   return [
     ...(hasAudio ? [["transcribe", "Ollama transcription"]] : []),
     ...(task === "assistant" ? [["documents", "MCP documents"], ["answer", "Ollama answer"]] : []),
