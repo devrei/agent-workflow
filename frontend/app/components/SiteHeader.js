@@ -11,7 +11,7 @@ export default function SiteHeader() {
         </Link>
         <nav className="site-nav" aria-label="Primary navigation">
           <Link href="/">Overview</Link>
-          <Link href="/demo/">Live demo</Link>
+          <Link className="nav-demo-cta" href="/demo/">Try live demo <span aria-hidden="true">→</span></Link>
           <Link href="/technology/">Technology</Link>
           <Link href="/faq/">FAQ</Link>
           <ThemeToggle />
