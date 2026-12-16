@@ -17,12 +17,18 @@ import {
 import DemoForm from "./DemoForm.js";
 import WorkflowPanel from "./WorkflowPanel.js";
 import { sanitizeUserInput } from "../../../lib/sanitize.js";
+import {
+  anonymousVisitorId,
+  initializeAnalytics,
+  trackProductEvent,
+} from "../../../lib/analytics.js";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
 export default function DemoExperience() {
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState("");
+  const [features, setFeatures] = useState({ hosted_ai: true, translator: true, voice: true });
   const [task, setTask] = useState("assistant");
   const [target, setTarget] = useState("en");
   const [wantSpeech, setWantSpeech] = useState(true);
@@ -43,6 +49,7 @@ export default function DemoExperience() {
   const [sanitizationNotice, setSanitizationNotice] = useState("");
   const recorder = useRef(null);
   const timer = useRef(null);
+  const visitorId = useRef("");
 
   function clearResult() {
     setNodes({ ...INITIAL_NODES });
@@ -59,13 +66,23 @@ export default function DemoExperience() {
 
   useEffect(() => {
     const controller = new AbortController();
+    visitorId.current = anonymousVisitorId(window.localStorage);
+    initializeAnalytics(visitorId.current);
     setRemainingRequests(readBrowserQuota(window.localStorage).remaining);
-    fetch(`${API_URL}/api/config`, { signal: controller.signal })
+    fetch(`${API_URL}/api/config`, {
+      signal: controller.signal,
+      headers: { "X-Toolbench-Visitor": visitorId.current },
+    })
       .then((response) => {
         if (!response.ok) throw new Error("Configuration unavailable.");
         return response.json();
       })
-      .then((data) => setMode(data.mode))
+      .then((data) => {
+        const nextFeatures = { hosted_ai: true, translator: true, voice: true, ...data.features };
+        setMode(data.mode);
+        setFeatures(nextFeatures);
+        trackProductEvent("demo_configured", { mode: data.mode, ...nextFeatures });
+      })
       .catch((reason) => {
         if (reason.name !== "AbortError") setMode("unavailable");
       });
@@ -83,6 +100,10 @@ export default function DemoExperience() {
     if (recording) {
       clearTimeout(timer.current);
       recorder.current?.stop();
+      return;
+    }
+    if (!features.voice) {
+      setError("Voice features are temporarily disabled.");
       return;
     }
 
@@ -185,6 +206,9 @@ export default function DemoExperience() {
     setNodes({ ...INITIAL_NODES });
     let activeNode = null;
     let receivedResult = false;
+    trackProductEvent("workflow_started", {
+      task, target, input: audioInput ? "audio" : "text", mode, speech: wantSpeech && features.voice,
+    });
 
     function handleEvent(data) {
       if (data.type === "node") {
@@ -209,22 +233,31 @@ export default function DemoExperience() {
     try {
       const response = await fetch(`${API_URL}/api/workflow/stream`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Toolbench-Visitor": visitorId.current,
+        },
         body: JSON.stringify({
           task,
           question: audioInput ? "" : text,
           audio: audioInput || null,
           source: "en",
           target,
-          speak: wantSpeech && mode === "local",
+          speak: wantSpeech && features.voice && mode === "local",
         }),
       });
       if (!response.ok) throw new Error(await responseErrorMessage(response));
       await readNdjsonStream(response.body, handleEvent);
       if (!receivedResult) throw new Error("The workflow ended without an answer.");
+      trackProductEvent("workflow_completed", {
+        task, target, input: audioInput ? "audio" : "text", mode, speech: wantSpeech && features.voice,
+      });
     } catch (reason) {
       if (activeNode) setNodes((current) => ({ ...current, [activeNode]: "failed" }));
       setError(friendlyRequestError(reason));
+      trackProductEvent("workflow_failed", {
+        task, target, input: audioInput ? "audio" : "text", mode, reason: "workflow_error",
+      });
     } finally {
       setBusy(false);
     }
@@ -254,9 +287,10 @@ export default function DemoExperience() {
     clearResult();
   }
 
-  const backendReady = ["local", "hosted"].includes(mode);
+  const backendReady = ["local", "hosted"].includes(mode)
+    && (mode !== "hosted" || features.hosted_ai);
   const steps = workflowSteps({
-    hasAudio: Boolean(audioInput), task, target, wantSpeech, mode,
+    hasAudio: Boolean(audioInput), task, target, wantSpeech: wantSpeech && features.voice, mode,
   });
 
   return (
@@ -279,6 +313,7 @@ export default function DemoExperience() {
       <div className="demo-grid">
         <DemoForm
           task={task} target={target} question={question} mode={mode} wantSpeech={wantSpeech}
+          features={features}
           recording={recording} processing={processing} busy={busy} hasAudio={Boolean(audioInput)}
           backendReady={backendReady} remainingRequests={remainingRequests} error={error}
           sanitizationNotice={sanitizationNotice} onTaskChange={changeTask}

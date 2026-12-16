@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend import main
 from backend.agent import AgentError, ask_ollama, is_profile_document, read_documents, translate_text
 from backend.graph import initial_node, next_after_answer, next_after_translate, stream_agent
+from backend.feature_flags import FeatureFlags
 from backend.provider_guard import reset_provider_guard
 
 
@@ -20,6 +21,7 @@ def clear_limits(monkeypatch):
         "OLLAMA_MODE", "OLLAMA_HOST", "OLLAMA_MODEL", "OLLAMA_API_KEY",
         "OLLAMA_MAX_MODEL_CALLS_PER_DAY", "OLLAMA_MIN_BALANCE_USD",
         "OLLAMA_ESTIMATED_MAX_CALL_USD",
+        "LAUNCHDARKLY_SDK_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN",
     ):
         monkeypatch.delenv(key, raising=False)
     reset_provider_guard()
@@ -311,11 +313,48 @@ def test_hosted_mode_requires_https_and_a_key(monkeypatch):
 
 def test_config_reports_mode_and_rejects_invalid_values(monkeypatch):
     with TestClient(main.app) as client:
-        assert client.get("/api/config").json() == {"mode": "local"}
+        assert client.get("/api/config").json() == {
+            "mode": "local",
+            "features": {"hosted_ai": True, "translator": True, "voice": True},
+        }
         monkeypatch.setenv("OLLAMA_MODE", "hosted")
-        assert client.get("/api/config").json() == {"mode": "hosted"}
+        assert client.get("/api/config").json()["mode"] == "hosted"
         monkeypatch.setenv("OLLAMA_MODE", "invalid")
         assert client.get("/api/config").status_code == 503
+
+
+def test_server_flags_block_paid_and_optional_workflows(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODE", "hosted")
+    monkeypatch.setattr(main, "evaluate_flags", lambda visitor: FeatureFlags(
+        hosted_ai=False, translator=False, voice=False,
+    ))
+    with TestClient(main.app) as client:
+        assert client.post("/api/ask", json={"question": "Hello"}).status_code == 503
+        assert client.post("/api/workflow/stream", json={
+            "task": "translator", "question": "Hello", "target": "es",
+        }).status_code == 503
+
+
+def test_upstash_request_lease_is_released(monkeypatch):
+    calls = []
+
+    async def reserve(**limits):
+        calls.append(("reserve", limits))
+
+    async def release():
+        calls.append(("release", {}))
+
+    async def fake_agent(question):
+        return {"answer": "ok", "tools_used": [], "documents_provided": []}
+
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "secret")
+    monkeypatch.setattr(main.rate_limit, "reserve", reserve)
+    monkeypatch.setattr(main.rate_limit, "release", release)
+    monkeypatch.setattr(main, "run_agent", fake_agent)
+    with TestClient(main.app) as client:
+        assert client.post("/api/ask", json={"question": "Hello"}).status_code == 200
+    assert [item[0] for item in calls] == ["reserve", "release"]
 
 
 def test_validation_and_unavailable_model(monkeypatch):

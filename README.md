@@ -29,6 +29,36 @@ tests/             API, graph, validation and real MCP subprocess tests
 
 The landing route is static and does not initialize the interactive workflow. The demo route owns client state, while its form and result panel remain presentational components. NDJSON parsing is kept outside React so chunk-boundary behavior can be tested directly.
 
+## Optional delivery, limits, and telemetry integrations
+
+The local application works without cloud integrations. Hosted deployments may
+enable four independent boundaries:
+
+- **LaunchDarkly** evaluates `hosted-ai-enabled`, `translator-enabled`, and
+  `voice-workflow-enabled` on the FastAPI server. The browser receives only the
+  resulting booleans. Paid hosted inference is blocked server-side when its flag
+  is off; hiding a browser control is never treated as authorization.
+- **Upstash Redis** replaces process-local request counters with an atomic,
+  shared per-minute, daily, and concurrent request lease, and coordinates the
+  hosted model's daily call budget across instances. If Upstash credentials are
+  configured but unavailable, new requests fail closed instead of silently
+  bypassing the shared limit.
+- **OpenTelemetry** instruments FastAPI, outbound HTTP, content-free LangGraph
+  node spans, and low-cardinality workflow count and duration metrics. Set
+  standard `OTEL_EXPORTER_OTLP_*` variables to send telemetry to Grafana Cloud
+  or another OTLP backend. Prompts, answers, audio, document bodies, and
+  credentials are never telemetry attributes.
+- **Amplitude** records only `demo_configured`, `workflow_started`,
+  `workflow_completed`, and `workflow_failed` from the browser. Autocapture is
+  disabled, Do Not Track is respected, and the allowlist excludes prompts,
+  answers, audio, tool results, and credentials.
+
+Copy the relevant values from `.env.example`. Keep `LAUNCHDARKLY_SDK_KEY`,
+`UPSTASH_REDIS_REST_TOKEN`, and `OTEL_EXPORTER_OTLP_HEADERS` in server-side
+hosting secrets. `NEXT_PUBLIC_AMPLITUDE_API_KEY` is intentionally public and
+must be provided as a GitHub Actions repository variable when building Pages.
+Use anonymous targeting contexts only; this demo does not need user profiles.
+
 ## Run locally
 
 Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), Node.js 20.9+, and [Ollama](https://ollama.com/). Start Ollama and pull a local model. From this folder:
