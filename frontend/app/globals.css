@@ -201,13 +201,24 @@ footer a { color: #aab4af; }
 .inner-page .page-intro { max-width: 720px; margin-bottom: 5rem; }
 .section-title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; margin-bottom: 2rem; }
 .section-title-row > span { color: #6f7a75; font: .62rem "DM Mono", monospace; }
-.architecture-flow, .engineering-grid { padding: 3.5rem 0; border-top: 1px solid var(--line); }
+.architecture-flow, .integration-lifecycle, .engineering-grid { padding: 3.5rem 0; border-top: 1px solid var(--line); }
 .layer-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .layer-list li { display: grid; grid-template-columns: 55px minmax(190px, .8fr) 1.4fr; gap: 2rem; align-items: start; padding: 1.5rem 0; border-bottom: 1px solid var(--line); }
 .layer-list > li > b { color: var(--green); font: 500 .62rem "DM Mono", monospace; }
 .layer-list small { color: #717d77; font: .58rem "DM Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }
 .layer-list h3 { margin: .4rem 0 0; font-size: 1rem; }
 .layer-list p { max-width: 620px; margin: 0; color: #8a9690; font-size: .8rem; }
+.section-intro { max-width: 720px; margin: 0 0 1.5rem; color: #8a9690; font-size: .84rem; }
+.integration-stage-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--amber-line); }
+.integration-stage-list li { display: grid; grid-template-columns: 55px minmax(150px, .55fr) 1.45fr; gap: 2rem; align-items: start; padding: 1.35rem 0; border-bottom: 1px solid var(--line); }
+.integration-stage-list > li > b { color: var(--amber); font: 500 .62rem "DM Mono", monospace; }
+.integration-stage-label small, .integration-stage-label span { display: block; }
+.integration-stage-label small { color: var(--amber); font: 600 .58rem "DM Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }
+.integration-stage-label span { margin-top: .35rem; color: #757f7a; font-size: .68rem; }
+.integration-stage-list h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.integration-stage-list p { max-width: 650px; margin: 0; color: #8a9690; font-size: .8rem; }
+.privacy-boundary { margin: 1.25rem 0 0; padding: 1rem 1.1rem; border-left: 2px solid var(--amber-line); color: #969084; background: var(--amber-soft); font-size: .76rem; }
+.privacy-boundary strong { color: var(--amber); }
 .decision-cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: .8rem; }
 .decision-cards article { min-height: 220px; padding: 1.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .decision-cards article span { color: var(--green); font: .59rem "DM Mono", monospace; letter-spacing: .1em; }
@@ -390,10 +401,14 @@ html[data-theme="light"] .back-link,
 html[data-theme="light"] .section-title-row > span { color: #65736b; }
 html[data-theme="light"] .layer-list small { color: #6d7a72; }
 html[data-theme="light"] .layer-list p,
+html[data-theme="light"] .section-intro,
+html[data-theme="light"] .integration-stage-list p,
 html[data-theme="light"] .decision-cards p,
 html[data-theme="light"] .faq-list details > p,
 html[data-theme="light"] .document-list article p { color: #5f6d65; }
 html[data-theme="light"] .decision-cards article { border-color: #d7dfd9; background: #fff; box-shadow: 0 12px 35px rgba(35,65,44,.05); }
+html[data-theme="light"] .integration-stage-label span { color: #6d756f; }
+html[data-theme="light"] .privacy-boundary { color: #6f695d; }
 html[data-theme="light"] .decision-cards article span,
 html[data-theme="light"] .faq-list summary span,
 html[data-theme="light"] .document-number { color: #17683a; }
@@ -423,6 +438,7 @@ html[data-theme="light"] .profile-contact-card > small { color: #6b7870; }
   .architecture-card { max-width: 620px; }
   .demo-grid { grid-template-columns: 1fr; }
   .layer-list li { grid-template-columns: 40px minmax(170px, .7fr) 1.3fr; gap: 1rem; }
+  .integration-stage-list li { grid-template-columns: 40px minmax(140px, .55fr) 1.45fr; gap: 1rem; }
   .profile-layout { grid-template-columns: 1fr; }
   .profile-contact-card { position: static; }
 }
@@ -451,6 +467,8 @@ html[data-theme="light"] .profile-contact-card > small { color: #6b7870; }
   .section-title-row { align-items: flex-start; flex-direction: column; gap: .8rem; }
   .layer-list li { grid-template-columns: 32px 1fr; }
   .layer-list li > p { grid-column: 2; }
+  .integration-stage-list li { grid-template-columns: 32px 1fr; }
+  .integration-stage-list li > div:last-child { grid-column: 2; }
   .decision-cards, .document-list { grid-template-columns: 1fr; }
   .profile-hero { grid-template-columns: 1fr; }
   .profile-index { display: none; }
