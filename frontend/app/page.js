@@ -12,9 +12,10 @@ export default function Home() {
           <h1 id="hero-title">AI workflows you can<br /><em>see and test.</em></h1>
           <p className="hero-intro">This project exposes each orchestration step—from MCP retrieval to model response—instead of hiding the system behind a chat box.</p>
           <div className="hero-actions">
-            <Link className="button-link primary-link" href="/demo/">Open the live demo <span aria-hidden="true">→</span></Link>
+            <Link className="button-link primary-link hero-demo-link" href="/demo/">Try the interactive live demo <span aria-hidden="true">→</span></Link>
             <Link className="button-link quiet-link" href="/technology/">Review the architecture <span aria-hidden="true">→</span></Link>
           </div>
+          <p className="hero-action-note"><span aria-hidden="true" /> Three working examples · No sign-in required</p>
           <ul className="proof-list" aria-label="Project highlights">
             <li><strong>3</strong><span>interactive workflows</span></li>
             <li><strong>10</strong><span>business profiles</span></li>

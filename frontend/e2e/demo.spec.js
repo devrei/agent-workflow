@@ -9,7 +9,7 @@ test("primary recruiter routes remain navigable", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("AI workflows you can");
 
-  await page.getByRole("link", { name: "Live demo", exact: true }).click();
+  await page.getByRole("link", { name: "Try live demo", exact: true }).click();
   await expect(page).toHaveURL(/\/demo\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("workflow");
 
