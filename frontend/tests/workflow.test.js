@@ -7,6 +7,7 @@ import {
   readBrowserQuota,
   readNdjsonStream,
   responseErrorMessage,
+  stageIntegrations,
   workflowSteps,
 } from "../lib/workflow.js";
 
@@ -30,6 +31,33 @@ test("limits each browser to 25 runs in a rolling 24-hour window", () => {
   assert.deepEqual(readBrowserQuota(storage, now + BROWSER_REQUEST_LIMIT + 24 * 60 * 60 * 1000), {
     allowed: true, remaining: BROWSER_REQUEST_LIMIT,
   });
+});
+
+test("maps each workflow stage to the service and purpose visible in the demo", () => {
+  assert.deepEqual(stageIntegrations("input", "hosted"), [
+    { service: "FastAPI", purpose: "validation" },
+    { service: "Upstash", purpose: "request lease" },
+  ]);
+  assert.deepEqual(stageIntegrations("documents", "hosted"), [
+    { service: "MCP", purpose: "document retrieval" },
+  ]);
+  assert.deepEqual(stageIntegrations("answer", "hosted"), [
+    { service: "Ollama API", purpose: "inference" },
+    { service: "Upstash", purpose: "model budget" },
+  ]);
+  assert.deepEqual(stageIntegrations("approval", "hosted"), [
+    { service: "LangGraph", purpose: "checkpoint" },
+  ]);
+  assert.deepEqual(stageIntegrations("execute", "hosted"), [
+    { service: "Internal only", purpose: "simulation" },
+  ]);
+  assert.deepEqual(stageIntegrations("answer", "local"), [
+    { service: "Ollama API", purpose: "inference" },
+  ]);
+  assert.deepEqual(stageIntegrations("input", "local"), [
+    { service: "FastAPI", purpose: "validation" },
+    { service: "Process memory", purpose: "request limit" },
+  ]);
 });
 
 test("builds only the workflow steps used by the selected experience", () => {

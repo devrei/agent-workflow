@@ -391,6 +391,7 @@ export default function DemoExperience() {
           originalText={originalText} answerLanguage={answerLanguage} documents={documents}
           audioOutput={audioOutput} browserPlayback={browserPlayback} onBrowserPlayback={speakInBrowser}
           proposal={proposal} workflowId={workflowId} audit={audit} busy={busy} onDecision={decide}
+          mode={mode}
         />
       </div>
       <footer><span>Built as a portfolio demonstration of observable agent systems.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>
