@@ -15,6 +15,14 @@ const layers = [
   { number: "05", title: "Inference", tech: "Ollama · LangChain", copy: "Local-first text and audio models keep the development loop portable while allowing a hosted-compatible deployment mode." },
 ];
 
+const integrations = [
+  { stage: "Pre-run", service: "LaunchDarkly", purpose: "Feature gates", copy: "Server-side kill switches can disable hosted AI, translation, or voice before a workflow starts." },
+  { stage: "Admission", service: "Upstash Redis", purpose: "Limits and leases", copy: "Shared counters coordinate request limits, concurrent-work leases, and hosted model-call budgets across instances." },
+  { stage: "Throughout", service: "OpenTelemetry → Grafana", purpose: "Operational signals", copy: "Low-cardinality traces and metrics show request and node health without exporting prompts, answers, audio, or documents." },
+  { stage: "Browser", service: "Amplitude", purpose: "Product signals", copy: "Allowlisted lifecycle events show whether demos start, complete, or fail. Prompt and response content is never included." },
+  { stage: "Delivery", service: "GitHub Pages · Render", purpose: "Hosting", copy: "The static Next.js experience is published separately from the containerized FastAPI service and its MCP subprocess." },
+];
+
 export default function Technology() {
   return (
     <main className="inner-page">
@@ -36,6 +44,24 @@ export default function Technology() {
         </ol>
       </section>
 
+      <section className="integration-lifecycle" aria-labelledby="integrations-heading">
+        <div className="section-title-row">
+          <div><p className="eyebrow">OPERATIONAL INTEGRATIONS</p><h2 id="integrations-heading">Services around the core workflow</h2></div>
+          <span>Before → During → After</span>
+        </div>
+        <p className="section-intro">The graph owns workflow behavior. These services add deployment controls, shared safeguards, and content-free telemetry at specific boundaries.</p>
+        <ol className="integration-stage-list">
+          {integrations.map((integration, index) => (
+            <li key={integration.service}>
+              <b>{String(index + 1).padStart(2, "0")}</b>
+              <div className="integration-stage-label"><small>{integration.stage}</small><span>{integration.purpose}</span></div>
+              <div><h3>{integration.service}</h3><p>{integration.copy}</p></div>
+            </li>
+          ))}
+        </ol>
+        <p className="privacy-boundary"><strong>Content boundary:</strong> prompts, answers, recordings, and source documents stay out of LaunchDarkly, Upstash, Grafana, and Amplitude.</p>
+      </section>
+
       <section className="engineering-grid" aria-labelledby="decisions-heading">
         <div className="section-title-row"><div><p className="eyebrow">ENGINEERING DECISIONS</p><h2 id="decisions-heading">Built for observable behavior</h2></div></div>
         <div className="decision-cards">
@@ -44,6 +70,7 @@ export default function Technology() {
           <article><span>RESILIENCE</span><h3>Failures are graph states</h3><p>Expected tool and model failures follow a visible error branch rather than leaking implementation details to the user.</p></article>
           <article><span>HUMAN CONTROL</span><h3>Pause before action</h3><p>A short-lived checkpoint requires an explicit approve or reject decision before any simulated execution and prevents decision replay.</p></article>
           <article><span>PORTABILITY</span><h3>Local or hosted</h3><p>Ollama supports a private local development path while environment configuration enables a hosted text-model deployment.</p></article>
+          <article><span>DEGRADATION</span><h3>Optional services stay optional</h3><p>Analytics and telemetry disable cleanly when unconfigured. Hosted safety controls fail closed when their configured dependency is unavailable.</p></article>
         </div>
       </section>
 
