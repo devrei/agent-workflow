@@ -67,6 +67,7 @@ def test_approval_graph_pauses_and_resumes_after_approval(monkeypatch):
         "workflow_started", "approval_requested", "proposal_approved",
         "simulation_executed", "workflow_completed",
     ]
+    assert paused["workflow_id"] not in approval.approval_graph.checkpointer.storage
 
 
 def test_rejection_skips_execution_and_decision_cannot_be_replayed(monkeypatch):

@@ -58,6 +58,13 @@ def _purge_expired(now: float) -> None:
     ]
     for workflow_id in expired:
         del _sessions[workflow_id]
+        _delete_checkpoint(workflow_id)
+
+
+def _delete_checkpoint(workflow_id: str) -> None:
+    graph = globals().get("approval_graph")
+    if graph is not None:
+        graph.checkpointer.delete_thread(workflow_id)
 
 
 def create_session() -> str:
@@ -68,6 +75,7 @@ def create_session() -> str:
         if len(_sessions) >= MAX_SESSIONS:
             oldest = min(_sessions, key=lambda key: _sessions[key].created_at)
             del _sessions[oldest]
+            _delete_checkpoint(oldest)
         workflow_id = secrets.token_urlsafe(18)
         _sessions[workflow_id] = ApprovalSession(
             created_at=now,
@@ -129,7 +137,17 @@ def session_age(workflow_id: str) -> float:
 def clear_sessions() -> None:
     """Reset process-local demo state in tests."""
     with _sessions_lock:
+        workflow_ids = list(_sessions)
         _sessions.clear()
+        for workflow_id in workflow_ids:
+            _delete_checkpoint(workflow_id)
+
+
+def delete_terminal_checkpoint(workflow_id: str) -> None:
+    with _sessions_lock:
+        session = _sessions.get(workflow_id)
+        if session and session.status in {"completed", "failed"}:
+            _delete_checkpoint(workflow_id)
 
 
 async def documents_node(state: ApprovalState) -> dict:
@@ -279,6 +297,8 @@ async def start_approval(question: str) -> AsyncIterator[dict]:
         except KeyError:
             pass
         yield {"type": "error", "message": "The approval workflow is unavailable."}
+    finally:
+        delete_terminal_checkpoint(workflow_id)
 
 
 async def _resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dict]:
@@ -297,6 +317,8 @@ async def _resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[di
         except KeyError:
             pass
         yield {"type": "error", "message": "The approval workflow could not resume."}
+    finally:
+        delete_terminal_checkpoint(workflow_id)
 
 
 def resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dict]:
