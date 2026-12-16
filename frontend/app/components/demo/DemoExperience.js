@@ -47,9 +47,13 @@ export default function DemoExperience() {
   const [submitted, setSubmitted] = useState(false);
   const [remainingRequests, setRemainingRequests] = useState(BROWSER_REQUEST_LIMIT);
   const [sanitizationNotice, setSanitizationNotice] = useState("");
+  const [proposal, setProposal] = useState("");
+  const [workflowId, setWorkflowId] = useState("");
+  const [audit, setAudit] = useState([]);
   const recorder = useRef(null);
   const timer = useRef(null);
   const visitorId = useRef("");
+  const activeNode = useRef(null);
 
   function clearResult() {
     setNodes({ ...INITIAL_NODES });
@@ -61,7 +65,42 @@ export default function DemoExperience() {
     setError("");
     setSubmitted(false);
     setSanitizationNotice("");
+    setProposal("");
+    setWorkflowId("");
+    setAudit([]);
+    activeNode.current = null;
     window.speechSynthesis?.cancel();
+  }
+
+  function handleWorkflowEvent(data) {
+    if (data.type === "node") {
+      activeNode.current = data.status === "running" ? data.node : null;
+      setNodes((current) => ({ ...current, [data.node]: data.status }));
+      if (data.documents) setDocuments(data.documents);
+      if (data.transcript) setQuestion(data.transcript);
+    } else if (data.type === "approval_required") {
+      activeNode.current = null;
+      setProposal(data.proposal);
+      setWorkflowId(data.workflow_id);
+      setAudit(data.audit || []);
+      setNodes((current) => ({ ...current, approval: "paused" }));
+    } else if (data.type === "result") {
+      activeNode.current = null;
+      setAnswer(data.answer);
+      setOriginalText(data.original_text || "");
+      setAnswerLanguage(target);
+      setAudioOutput(data.audio || "");
+      setBrowserPlayback(task !== "approval" && wantSpeech && mode === "hosted");
+      setWorkflowId("");
+      if (data.audit) setAudit(data.audit);
+    } else if (data.type === "error") {
+      if (activeNode.current) {
+        setNodes((current) => ({ ...current, [activeNode.current]: "failed" }));
+      }
+      setNodes((current) => ({ ...current, error: "failed" }));
+      throw new Error(data.message);
+    }
+    return data.type;
   }
 
   useEffect(() => {
@@ -204,31 +243,15 @@ export default function DemoExperience() {
     setBrowserPlayback(false);
     setDocuments([]);
     setNodes({ ...INITIAL_NODES });
-    let activeNode = null;
-    let receivedResult = false;
+    setProposal("");
+    setWorkflowId("");
+    setAudit([]);
+    activeNode.current = null;
+    let terminalEvent = "";
     trackProductEvent("workflow_started", {
-      task, target, input: audioInput ? "audio" : "text", mode, speech: wantSpeech && features.voice,
+      task, target, input: audioInput ? "audio" : "text", mode,
+      speech: task !== "approval" && wantSpeech && features.voice,
     });
-
-    function handleEvent(data) {
-      if (data.type === "node") {
-        activeNode = data.status === "running" ? data.node : null;
-        setNodes((current) => ({ ...current, [data.node]: data.status }));
-        if (data.documents) setDocuments(data.documents);
-        if (data.transcript) setQuestion(data.transcript);
-      } else if (data.type === "result") {
-        receivedResult = true;
-        setAnswer(data.answer);
-        setOriginalText(data.original_text || "");
-        setAnswerLanguage(target);
-        setAudioOutput(data.audio || "");
-        setBrowserPlayback(wantSpeech && mode === "hosted");
-      } else if (data.type === "error") {
-        if (activeNode) setNodes((current) => ({ ...current, [activeNode]: "failed" }));
-        setNodes((current) => ({ ...current, error: "failed" }));
-        throw new Error(data.message);
-      }
-    }
 
     try {
       const response = await fetch(`${API_URL}/api/workflow/stream`, {
@@ -243,20 +266,62 @@ export default function DemoExperience() {
           audio: audioInput || null,
           source: "en",
           target,
-          speak: wantSpeech && features.voice && mode === "local",
+          speak: task !== "approval" && wantSpeech && features.voice && mode === "local",
         }),
       });
       if (!response.ok) throw new Error(await responseErrorMessage(response));
-      await readNdjsonStream(response.body, handleEvent);
-      if (!receivedResult) throw new Error("The workflow ended without an answer.");
-      trackProductEvent("workflow_completed", {
-        task, target, input: audioInput ? "audio" : "text", mode, speech: wantSpeech && features.voice,
+      await readNdjsonStream(response.body, (data) => {
+        const eventType = handleWorkflowEvent(data);
+        if (["result", "approval_required"].includes(eventType)) terminalEvent = eventType;
       });
+      if (!terminalEvent) throw new Error("The workflow ended without a result.");
+      if (terminalEvent === "result") {
+        trackProductEvent("workflow_completed", {
+          task, target, input: audioInput ? "audio" : "text", mode,
+          speech: task !== "approval" && wantSpeech && features.voice,
+        });
+      }
     } catch (reason) {
-      if (activeNode) setNodes((current) => ({ ...current, [activeNode]: "failed" }));
+      if (activeNode.current) {
+        setNodes((current) => ({ ...current, [activeNode.current]: "failed" }));
+      }
       setError(friendlyRequestError(reason));
       trackProductEvent("workflow_failed", {
         task, target, input: audioInput ? "audio" : "text", mode, reason: "workflow_error",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function decide(approved) {
+    if (!workflowId || busy) return;
+    const pendingWorkflowId = workflowId;
+    setBusy(true);
+    setError("");
+    activeNode.current = null;
+    let receivedResult = false;
+    try {
+      const response = await fetch(`${API_URL}/api/approval/${pendingWorkflowId}/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved }),
+      });
+      if (!response.ok) {
+        if ([404, 409].includes(response.status)) setWorkflowId("");
+        throw new Error(await responseErrorMessage(response));
+      }
+      await readNdjsonStream(response.body, (data) => {
+        if (handleWorkflowEvent(data) === "result") receivedResult = true;
+      });
+      if (!receivedResult) throw new Error("The approval workflow ended without a result.");
+      trackProductEvent("workflow_completed", {
+        task: "approval", target: "en", input: "text", mode, speech: false,
+      });
+    } catch (reason) {
+      setError(friendlyRequestError(reason));
+      trackProductEvent("workflow_failed", {
+        task: "approval", target: "en", input: "text", mode, reason: "decision_error",
       });
     } finally {
       setBusy(false);
@@ -297,7 +362,7 @@ export default function DemoExperience() {
     <main className="demo-page">
       <section className="demo-intro">
         <div><p className="eyebrow">INTERACTIVE DEMO</p><h1>Run the<br /><em>workflow.</em></h1></div>
-        <p>Ask about the ten fictional business branches or translate text and speech. The backend graph reports each active step in real time.</p>
+        <p>Ask about fictional business branches, translate text and speech, or pause an action for human approval. The backend graph reports each active step in real time.</p>
       </section>
       <p className={`notice ${mode === "unavailable" ? "notice-error" : ""}`}>
         <span>
@@ -325,6 +390,7 @@ export default function DemoExperience() {
           steps={steps} nodes={nodes} submitted={submitted} answer={answer} task={task} target={target}
           originalText={originalText} answerLanguage={answerLanguage} documents={documents}
           audioOutput={audioOutput} browserPlayback={browserPlayback} onBrowserPlayback={speakInBrowser}
+          proposal={proposal} workflowId={workflowId} audit={audit} busy={busy} onDecision={decide}
         />
       </div>
       <footer><span>Built as a portfolio demonstration of observable agent systems.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>

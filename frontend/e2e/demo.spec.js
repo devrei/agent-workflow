@@ -65,6 +65,66 @@ test("sanitizes input before a streamed hosted workflow", async ({ page }) => {
   expect(submittedBody.audio).toBeNull();
 });
 
+test("pauses a proposed action until a human approves it", async ({ page }) => {
+  let decisionBody;
+  await mockConfig(page);
+  await page.route("**/api/workflow/stream", async (route) => {
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [
+        { type: "node", node: "documents", status: "running" },
+        { type: "node", node: "documents", status: "complete", documents: ["Atlanta branch — Cold chain"] },
+        { type: "node", node: "propose", status: "running" },
+        { type: "node", node: "propose", status: "complete" },
+        {
+          type: "approval_required",
+          workflow_id: "safe-demo-workflow-id-123",
+          proposal: "Atlanta: prepare a fictional monitored-lane pilot for review.",
+          audit: [
+            { event: "workflow_started", at: "2026-12-15T20:00:00Z" },
+            { event: "approval_requested", at: "2026-12-15T20:00:01Z" },
+          ],
+        },
+      ].map((event) => JSON.stringify(event)).join("\n") + "\n",
+    });
+  });
+  await page.route("**/api/approval/*/decision", async (route) => {
+    decisionBody = route.request().postDataJSON();
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: [
+        { type: "node", node: "approval", status: "complete" },
+        { type: "node", node: "execute", status: "running" },
+        { type: "node", node: "execute", status: "complete" },
+        {
+          type: "result",
+          answer: "Approved. The fictional follow-up action was simulated; no external system was changed.",
+          approved: true,
+          audit: [
+            { event: "workflow_started", at: "2026-12-15T20:00:00Z" },
+            { event: "approval_requested", at: "2026-12-15T20:00:01Z" },
+            { event: "proposal_approved", at: "2026-12-15T20:00:02Z" },
+            { event: "simulation_executed", at: "2026-12-15T20:00:02Z" },
+            { event: "workflow_completed", at: "2026-12-15T20:00:02Z" },
+          ],
+        },
+      ].map((event) => JSON.stringify(event)).join("\n") + "\n",
+    });
+  });
+
+  await page.goto("/demo/");
+  await page.getByRole("radio", { name: /Approval workflow/ }).check();
+  await page.getByLabel("Describe a fictional action for review").fill("Prepare an Atlanta pilot.");
+  await page.getByRole("button", { name: "Run the workflow →" }).click();
+
+  await expect(page.getByText("Atlanta: prepare a fictional monitored-lane pilot for review.")).toBeVisible();
+  await expect(page.getByText("approval requested")).toBeVisible();
+  await page.getByRole("button", { name: "Approve simulation" }).click();
+  await expect(page.getByText(/The fictional follow-up action was simulated/)).toBeVisible();
+  await expect(page.getByText("simulation executed")).toBeVisible();
+  expect(decisionBody).toEqual({ approved: true });
+});
+
 test("locks an exhausted browser quota before any workflow request", async ({ page }) => {
   let workflowRequests = 0;
   const now = Date.now();
