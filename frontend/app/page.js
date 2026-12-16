@@ -16,7 +16,7 @@ export default function Home() {
             <Link className="button-link quiet-link" href="/technology/">Review the architecture <span aria-hidden="true">→</span></Link>
           </div>
           <ul className="proof-list" aria-label="Project highlights">
-            <li><strong>5</strong><span>observable graph nodes</span></li>
+            <li><strong>3</strong><span>interactive workflows</span></li>
             <li><strong>10</strong><span>business profiles</span></li>
             <li><strong>Local-first</strong><span>inference option</span></li>
           </ul>
@@ -37,7 +37,7 @@ export default function Home() {
       <section className="capability-strip" aria-label="Core capabilities">
         <div><span>01</span><strong>Visible orchestration</strong><p>Stream node-level status so users understand what the system is doing.</p></div>
         <div><span>02</span><strong>Bounded tool access</strong><p>Retrieve only a bundled fictional dataset through a focused MCP tool.</p></div>
-        <div><span>03</span><strong>Profile-driven demo</strong><p>Browse realistic branch pages, then ask the agent to compare their offerings.</p></div>
+        <div><span>03</span><strong>Human checkpoints</strong><p>Pause a proposed action, review it, and explicitly approve or reject simulated execution.</p></div>
       </section>
       <section className="page-cta landing-cta">
         <div><p className="eyebrow">EXPLORE THE DATA</p><h2>Ten branches. Ten business stories.</h2><p>See the exact profiles supplied to the model, each presented as its own product-quality detail page.</p></div>

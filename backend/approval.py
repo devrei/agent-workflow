@@ -15,7 +15,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from backend import agent
-from backend.telemetry import span
+from backend.telemetry import record_approval_decision, record_workflow, span
 
 logger = logging.getLogger(__name__)
 SESSION_TTL_SECONDS = 15 * 60
@@ -84,6 +84,7 @@ def record_event(workflow_id: str, event: str, *, status: str | None = None) -> 
         session.audit.append({"event": event, "at": _timestamp()})
         if status:
             session.status = status
+        logger.info("Approval audit event", extra={"approval_event": event})
         return [dict(item) for item in session.audit]
 
 
@@ -102,6 +103,10 @@ def claim_decision(workflow_id: str, approved: bool) -> list[AuditEntry]:
             "event": "proposal_approved" if approved else "proposal_rejected",
             "at": _timestamp(),
         })
+        logger.info(
+            "Approval audit event",
+            extra={"approval_event": "proposal_approved" if approved else "proposal_rejected"},
+        )
         return [dict(item) for item in session.audit]
 
 
@@ -111,6 +116,14 @@ def audit_for(workflow_id: str) -> list[AuditEntry]:
         if session is None:
             raise KeyError(workflow_id)
         return [dict(item) for item in session.audit]
+
+
+def session_age(workflow_id: str) -> float:
+    with _sessions_lock:
+        session = _sessions.get(workflow_id)
+        if session is None:
+            raise KeyError(workflow_id)
+        return max(0.0, time.monotonic() - session.created_at)
 
 
 def clear_sessions() -> None:
@@ -210,6 +223,7 @@ async def _project_parts(parts, workflow_id: str) -> AsyncIterator[dict]:
                 }
             elif node == "error":
                 record_event(workflow_id, "workflow_failed", status="failed")
+                record_workflow(task="approval", status="failed", duration=session_age(workflow_id))
                 yield {"type": "error", "message": "The AI or demo tools are unavailable."}
             elif update.get("error"):
                 yield {"type": "node", "node": node, "status": "failed"}
@@ -229,6 +243,9 @@ async def _project_parts(parts, workflow_id: str) -> AsyncIterator[dict]:
                 record_event(workflow_id, "simulation_executed")
                 yield {"type": "node", "node": node, "status": "complete"}
                 audit = record_event(workflow_id, "workflow_completed", status="completed")
+                duration = session_age(workflow_id)
+                record_approval_decision(approved=True, duration=duration)
+                record_workflow(task="approval", status="completed", duration=duration)
                 yield {
                     "type": "result", "answer": update["outcome"], "approved": True,
                     "audit": audit,
@@ -236,6 +253,9 @@ async def _project_parts(parts, workflow_id: str) -> AsyncIterator[dict]:
             elif node == "reject":
                 yield {"type": "node", "node": "execute", "status": "skipped"}
                 audit = record_event(workflow_id, "workflow_completed", status="completed")
+                duration = session_age(workflow_id)
+                record_approval_decision(approved=False, duration=duration)
+                record_workflow(task="approval", status="completed", duration=duration)
                 yield {
                     "type": "result", "answer": update["outcome"], "approved": False,
                     "audit": audit,
@@ -245,12 +265,13 @@ async def _project_parts(parts, workflow_id: str) -> AsyncIterator[dict]:
 async def start_approval(question: str) -> AsyncIterator[dict]:
     workflow_id = create_session()
     try:
-        parts = approval_graph.astream(
-            {"question": question}, _config(workflow_id),
-            stream_mode=["custom", "updates"], version="v2",
-        )
-        async for event in _project_parts(parts, workflow_id):
-            yield event
+        with span("agent.approval.start", **{"agent.task": "approval"}):
+            parts = approval_graph.astream(
+                {"question": question}, _config(workflow_id),
+                stream_mode=["custom", "updates"], version="v2",
+            )
+            async for event in _project_parts(parts, workflow_id):
+                yield event
     except Exception:
         logger.exception("Approval workflow failed")
         try:
@@ -262,12 +283,13 @@ async def start_approval(question: str) -> AsyncIterator[dict]:
 
 async def _resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dict]:
     try:
-        parts = approval_graph.astream(
-            Command(resume={"approved": approved}), _config(workflow_id),
-            stream_mode=["custom", "updates"], version="v2",
-        )
-        async for event in _project_parts(parts, workflow_id):
-            yield event
+        with span("agent.approval.resume", **{"agent.decision": "approved" if approved else "rejected"}):
+            parts = approval_graph.astream(
+                Command(resume={"approved": approved}), _config(workflow_id),
+                stream_mode=["custom", "updates"], version="v2",
+            )
+            async for event in _project_parts(parts, workflow_id):
+                yield event
     except Exception:
         logger.exception("Approval workflow resume failed")
         try:

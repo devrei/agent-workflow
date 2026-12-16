@@ -8,7 +8,7 @@ Next.js browser -> FastAPI -> LangGraph
                                └─ LangChain prompt -> Ollama API -> answer
 ```
 
-The browser displays real streamed LangGraph node events as a list of workflow steps. The document assistant calls the MCP tool, then sends its documents and a LangChain prompt to Ollama; it does not let the model choose tools. The dataset contains ten fictional HelioWorks business branch profiles with distinct products, territories, pricing, sales contacts, and hours. The separate translator skips MCP. Optional English/Spanish translation, local speech transcription, and local speech synthesis appear as graph steps when used. Expected tool/model failures follow the graph's error branch. Unexpected failures are logged and reported without internal details. Model text and speech are returned once complete, not token-by-token. The listed documents are context provided to the model, not verified citations.
+The browser displays real streamed LangGraph node events as a list of workflow steps. The document assistant calls the MCP tool, then sends its documents and a LangChain prompt to Ollama; it does not let the model choose tools. A separate approval workflow drafts a fictional action, pauses at a native LangGraph interrupt, and resumes only after a human approves or rejects it. Approved execution is simulated and never writes to an external system. The dataset contains ten fictional HelioWorks business branch profiles with distinct products, territories, pricing, sales contacts, and hours. The separate translator skips MCP. Optional English/Spanish translation, local speech transcription, and local speech synthesis appear as graph steps when used. Expected tool/model failures follow the graph's error branch. Unexpected failures are logged and reported without internal details. Model text and speech are returned once complete, not token-by-token. The listed documents are context provided to the model, not verified citations.
 
 ## Project structure
 
@@ -16,6 +16,7 @@ The browser displays real streamed LangGraph node events as a list of workflow s
 backend/
   main.py          validated HTTP and NDJSON streaming boundary
   graph.py         LangGraph nodes, routing and event projection
+  approval.py      checkpointed human-approval graph and ephemeral audit trail
   agent.py         MCP and Ollama clients plus response validation
   mcp_server.py    one read-only tool over the fictional profiles
 frontend/
@@ -78,7 +79,7 @@ Open http://127.0.0.1:18763. Build the frontend **before** starting the API so F
 
 Defaults are `OLLAMA_MODE=local`, `OLLAMA_HOST=http://localhost:11434`, `OLLAMA_MODEL=qwen3:4b`, and `OLLAMA_AUDIO_MODEL=lfm3-omni:latest`. The audio model must support both transcription and speech. Translation uses `OLLAMA_MODEL` by default; set `OLLAMA_TRANSLATION_MODEL` to choose another installed text model. The MCP server runs as a subprocess; no hosted demo service is needed. Local mode only connects to a loopback Ollama endpoint. For local inference, choose actual local models, not Ollama cloud models.
 
-Select **Document assistant** or **Translator**, choose English or Spanish output, and type or record in English for up to 20 seconds. For example, ask which branch handles cold-chain logistics, which offerings fit a retailer, or where to route a multi-region engagement. The translator defaults to Spanish output; the document assistant defaults to English. Spanish results include the English input or answer for comparison; translations can still be inaccurate or behave unexpectedly. Local audio is converted to 16 kHz WAV in the browser, processed by local Ollama, and optionally returned for playback in the selected output language. The microphone requires permission and HTTPS or localhost. This is a turn-based demo, not continuous real-time interpretation.
+Select **Document assistant**, **Translator**, or **Approval workflow**. The first two support English text or up to 20 seconds of speech plus optional Spanish output. The approval workflow accepts English text, drafts a fictional follow-up action from the MCP documents, and pauses for an explicit approve or reject decision. Its opaque checkpoint ID and content-free audit events live in process memory for 15 minutes; a server restart, expiration, or another service instance invalidates the pending decision. Production use would require a durable shared checkpointer, authentication, and authorization. Local audio is converted to 16 kHz WAV in the browser, processed by local Ollama, and optionally returned for playback in the selected output language. The microphone requires permission and HTTPS or localhost. This is a turn-based demo, not continuous real-time interpretation.
 
 For frontend development with `npm run dev`, run the API separately, set `FRONTEND_ORIGIN=http://localhost:3000` when starting the API, and set `NEXT_PUBLIC_API_URL=http://127.0.0.1:18763` when starting Next.js.
 
@@ -103,7 +104,7 @@ uv run --group dev pytest
 cd frontend && npm ci && npm test && npm run build
 ```
 
-Backend tests exercise input validation, graph events, rate limits, profile contracts and a real MCP subprocess with a test double for Ollama. Frontend tests cover WAV encoding, profile URLs, workflow-step selection, streamed NDJSON chunk boundaries and user-facing network errors. They do not prove cloud credentials or deployment. The documents page and MCP server read the same `frontend/data/documents.json` file.
+Backend tests exercise input validation, graph events, approval pause/resume and replay protection, rate limits, profile contracts, and a real MCP subprocess with a test double for Ollama. Frontend and Playwright tests cover the approval UI, WAV encoding, profile URLs, workflow-step selection, streamed NDJSON chunk boundaries, and user-facing network errors. They do not prove cloud credentials or deployment. The documents page and MCP server read the same `frontend/data/documents.json` file.
 
 ## Public deployment and privacy
 
