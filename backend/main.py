@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.agent import AgentError, ollama_mode
+from backend.approval import resume_approval, start_approval
 from backend.feature_flags import FeatureFlags, evaluate_flags
 from backend.graph import run_agent, stream_agent
 from backend import rate_limit
@@ -64,7 +65,7 @@ class Question(BaseModel):
 
 
 class WorkflowRequest(BaseModel):
-    task: Literal["assistant", "translator"] = "assistant"
+    task: Literal["assistant", "translator", "approval"] = "assistant"
     question: str = Field(default="", max_length=300)
     audio: str | None = Field(default=None, max_length=900_000)
     source: Literal["en", "es"] = "en"
@@ -76,7 +77,13 @@ class WorkflowRequest(BaseModel):
         self.question = sanitize_text(self.question).strip()[:300]
         if bool(self.question) == bool(self.audio):
             raise ValueError("Provide either text or a voice recording.")
+        if self.task == "approval" and (self.audio or self.speak or self.target != "en"):
+            raise ValueError("Approval workflows require English text input without speech.")
         return self
+
+
+class ApprovalDecision(BaseModel):
+    approved: bool
 
 
 def decode_recording(encoded: str) -> bytes:
@@ -168,16 +175,17 @@ async def release_request(lease: str) -> None:
         release_local_request()
 
 
-async def encode_events(events: AsyncIterator[dict], lease: str):
+async def encode_events(events: AsyncIterator[dict], lease: str | None = None):
     """Serialize graph events as NDJSON and always release the request slot."""
     try:
         async for event in events:
             yield json.dumps(event) + "\n"
     finally:
-        await release_request(lease)
+        if lease:
+            await release_request(lease)
 
 
-def stream_response(events: AsyncIterator[dict], lease: str) -> StreamingResponse:
+def stream_response(events: AsyncIterator[dict], lease: str | None = None) -> StreamingResponse:
     return StreamingResponse(
         encode_events(events, lease), media_type="application/x-ndjson", headers=STREAM_HEADERS,
     )
@@ -232,12 +240,29 @@ async def workflow_stream(data: WorkflowRequest, request: Request):
         if mode != "local":
             raise HTTPException(status_code=400, detail="Use browser speech in hosted mode.")
     lease = await reserve_request()
+    if data.task == "approval":
+        return stream_response(start_approval(data.question), lease)
     return stream_response(
         stream_agent(
             data.question, task=data.task, target=data.target, source=data.source,
             audio=audio, speak=data.speak,
         ), lease
     )
+
+
+@app.post("/api/approval/{workflow_id}/decision")
+async def approval_decision(workflow_id: str, data: ApprovalDecision):
+    if not 20 <= len(workflow_id) <= 64 or not all(
+        character.isalnum() or character in "-_" for character in workflow_id
+    ):
+        raise HTTPException(status_code=404, detail="Approval workflow not found or expired.")
+    try:
+        events = resume_approval(workflow_id, data.approved)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail="Approval workflow not found or expired.") from error
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return stream_response(events)
 
 
 if FRONTEND.is_dir():

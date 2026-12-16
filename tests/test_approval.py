@@ -1,8 +1,11 @@
 import asyncio
+import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from backend import approval
+from backend import main
 
 
 @pytest.fixture(autouse=True)
@@ -100,3 +103,44 @@ def test_unknown_or_expired_workflow_is_not_resumable(monkeypatch):
     monkeypatch.setattr(approval.time, "monotonic", lambda: approval.SESSION_TTL_SECONDS + 1)
     with pytest.raises(KeyError):
         asyncio.run(collect(approval.resume_approval(workflow_id, True)))
+
+
+def test_approval_http_contract_starts_and_accepts_one_decision(monkeypatch):
+    async def documents():
+        return [demo_document()]
+
+    async def proposal(question, supplied_documents):
+        return "Atlanta: prepare a fictional monitored-lane pilot for review."
+
+    monkeypatch.setattr("backend.agent.read_documents", documents)
+    monkeypatch.setattr("backend.agent.propose_action", proposal)
+    with TestClient(main.app) as client:
+        started_response = client.post("/api/workflow/stream", json={
+            "task": "approval", "question": "Prepare a cold-chain pilot.",
+        })
+        started = [json.loads(line) for line in started_response.text.splitlines()]
+        paused = started[-1]
+        decision_response = client.post(
+            f"/api/approval/{paused['workflow_id']}/decision", json={"approved": True},
+        )
+        resumed = [json.loads(line) for line in decision_response.text.splitlines()]
+        replay = client.post(
+            f"/api/approval/{paused['workflow_id']}/decision", json={"approved": False},
+        )
+
+    assert started_response.status_code == 200
+    assert paused["type"] == "approval_required"
+    assert decision_response.status_code == 200
+    assert resumed[-1]["type"] == "result"
+    assert resumed[-1]["approved"] is True
+    assert replay.status_code == 409
+
+
+def test_approval_http_contract_rejects_unknown_ids_and_invalid_inputs():
+    with TestClient(main.app) as client:
+        assert client.post(
+            "/api/approval/not-valid/decision", json={"approved": True},
+        ).status_code == 404
+        assert client.post("/api/workflow/stream", json={
+            "task": "approval", "question": "Prepare a pilot.", "target": "es",
+        }).status_code == 422

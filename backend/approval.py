@@ -260,8 +260,7 @@ async def start_approval(question: str) -> AsyncIterator[dict]:
         yield {"type": "error", "message": "The approval workflow is unavailable."}
 
 
-async def resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dict]:
-    claim_decision(workflow_id, approved)
+async def _resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dict]:
     try:
         parts = approval_graph.astream(
             Command(resume={"approved": approved}), _config(workflow_id),
@@ -276,3 +275,9 @@ async def resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dic
         except KeyError:
             pass
         yield {"type": "error", "message": "The approval workflow could not resume."}
+
+
+def resume_approval(workflow_id: str, approved: bool) -> AsyncIterator[dict]:
+    """Claim a decision synchronously so HTTP errors precede streaming headers."""
+    claim_decision(workflow_id, approved)
+    return _resume_approval(workflow_id, approved)
