@@ -11,3 +11,6 @@ playwright-report/
 test-results/
 .env
 !.env.example
+
+# Local private notes
+/.private/
