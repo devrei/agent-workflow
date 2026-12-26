@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   BROWSER_REQUEST_LIMIT,
   consumeBrowserQuota,
+  describeStep,
+  describeStop,
   friendlyRequestError,
   readBrowserQuota,
   readNdjsonStream,
@@ -41,8 +43,8 @@ test("maps each workflow stage to the service and purpose visible in the demo", 
   assert.deepEqual(stageIntegrations("documents", "hosted"), [
     { service: "MCP", purpose: "document retrieval" },
   ]);
-  assert.deepEqual(stageIntegrations("answer", "hosted"), [
-    { service: "Ollama API", purpose: "inference" },
+  assert.deepEqual(stageIntegrations("agent", "hosted"), [
+    { service: "Ollama API", purpose: "chooses next step" },
     { service: "Upstash", purpose: "model budget" },
   ]);
   assert.deepEqual(stageIntegrations("approval", "hosted"), [
@@ -51,8 +53,8 @@ test("maps each workflow stage to the service and purpose visible in the demo", 
   assert.deepEqual(stageIntegrations("execute", "hosted"), [
     { service: "Internal only", purpose: "simulation" },
   ]);
-  assert.deepEqual(stageIntegrations("answer", "local"), [
-    { service: "Ollama API", purpose: "inference" },
+  assert.deepEqual(stageIntegrations("agent", "local"), [
+    { service: "Ollama API", purpose: "chooses next step" },
   ]);
   assert.deepEqual(stageIntegrations("input", "local"), [
     { service: "FastAPI", purpose: "validation" },
@@ -65,8 +67,8 @@ test("builds only the workflow steps used by the selected experience", () => {
     hasAudio: true, task: "assistant", target: "es", wantSpeech: true, mode: "local",
   }), [
     ["transcribe", "Ollama transcription"],
-    ["documents", "MCP documents"],
-    ["answer", "Ollama answer"],
+    ["agent", "AI decides"],
+    ["tools", "Looks up branches"],
     ["translate", "Translation"],
     ["speak", "Ollama speech"],
   ]);
@@ -81,6 +83,24 @@ test("builds only the workflow steps used by the selected experience", () => {
     ["approval", "Human approval"],
     ["execute", "Simulated action"],
   ]);
+});
+
+test("describes each lookup the model chose in plain words", () => {
+  assert.deepEqual(describeStep({ tool: "search_branches", input: "cold chain", ok: true, found: ["Atlanta"] }),
+    { action: "Searched for “cold chain”", outcome: "Found Atlanta" });
+  assert.deepEqual(describeStep({ tool: "search_branches", input: "zebra", ok: true, found: [] }),
+    { action: "Searched for “zebra”", outcome: "No matches" });
+  assert.equal(describeStep({ tool: "search_branches", input: "", ok: true, found: ["Boston"] }).action, "Listed every branch");
+  assert.deepEqual(describeStep({ tool: "read_branch", input: "Atlanta", ok: true, found: ["Atlanta"] }),
+    { action: "Read the Atlanta profile", outcome: "Full profile returned" });
+  assert.equal(describeStep({ tool: "read_branch", input: "", ok: false, found: [] }).action, "Tried to read a profile");
+  assert.equal(describeStep({ tool: "unknown", input: "", ok: false, found: [] }).action, "Asked for a tool it cannot use");
+});
+
+test("says why the model stopped", () => {
+  assert.equal(describeStop({ rounds: 2, reason: "answered" }), "Decided it had enough, then answered");
+  assert.equal(describeStop({ rounds: 0, reason: "answered" }), "Answered without looking anything up");
+  assert.equal(describeStop({ rounds: 3, reason: "limit" }), "Reached the limit of 3 lookup rounds, then answered");
 });
 
 test("parses NDJSON when JSON records cross network chunk boundaries", async () => {

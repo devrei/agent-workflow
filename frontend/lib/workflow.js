@@ -1,7 +1,8 @@
 export const INITIAL_NODES = Object.freeze({
   transcribe: "waiting",
+  agent: "waiting",
+  tools: "waiting",
   documents: "waiting",
-  answer: "waiting",
   propose: "waiting",
   approval: "waiting",
   execute: "waiting",
@@ -19,7 +20,8 @@ const STAGE_INTEGRATIONS = Object.freeze({
   input: [["FastAPI", "validation"]],
   transcribe: [["Ollama audio API", "transcription"]],
   documents: [["MCP", "document retrieval"]],
-  answer: [["Ollama API", "inference"]],
+  agent: [["Ollama API", "chooses next step"]],
+  tools: [["MCP", "search + read"]],
   propose: [["Ollama API", "proposal"]],
   approval: [["LangGraph", "checkpoint"]],
   execute: [["Internal only", "simulation"]],
@@ -36,7 +38,7 @@ export function stageIntegrations(stage, mode = "local") {
       ? { service: "Upstash", purpose: "request lease" }
       : { service: "Process memory", purpose: "request limit" });
   }
-  if (mode === "hosted" && ["answer", "propose", "translate"].includes(stage)) {
+  if (mode === "hosted" && ["agent", "propose", "translate"].includes(stage)) {
     integrations.push({ service: "Upstash", purpose: "model budget" });
   }
   return integrations;
@@ -83,10 +85,27 @@ export function workflowSteps({ hasAudio, task, target, wantSpeech, mode }) {
   ];
   return [
     ...(hasAudio ? [["transcribe", "Ollama transcription"]] : []),
-    ...(task === "assistant" ? [["documents", "MCP documents"], ["answer", "Ollama answer"]] : []),
+    ...(task === "assistant" ? [["agent", "AI decides"], ["tools", "Looks up branches"]] : []),
     ...(task === "translator" || target === "es" ? [["translate", "Translation"]] : []),
     ...(wantSpeech && mode === "local" ? [["speak", "Ollama speech"]] : []),
   ];
+}
+
+/** Describe one lookup the model chose, for the visible list of its choices. */
+export function describeStep({ tool, input, ok, found }) {
+  const action = tool === "search_branches"
+    ? (input ? `Searched for “${input}”` : "Listed every branch")
+    : tool === "read_branch"
+      ? (ok ? `Read the ${input} profile` : input ? `Tried to read “${input}”` : "Tried to read a profile")
+      : "Asked for a tool it cannot use";
+  if (!ok) return { action, outcome: "Not allowed or not found; the AI was told why" };
+  if (tool === "read_branch") return { action, outcome: "Full profile returned" };
+  return { action, outcome: found.length ? `Found ${found.join(", ")}` : "No matches" };
+}
+
+export function describeStop({ rounds, reason }) {
+  if (reason === "limit") return `Reached the limit of ${rounds} lookup rounds, then answered`;
+  return rounds ? "Decided it had enough, then answered" : "Answered without looking anything up";
 }
 
 export async function readNdjsonStream(body, onEvent) {

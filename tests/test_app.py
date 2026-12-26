@@ -9,10 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import approval, main
-from backend.agent import AgentError, ask_ollama, is_profile_document, read_documents, translate_text
-from backend.graph import initial_node, next_after_answer, next_after_translate, stream_agent
+from backend.agent import AgentError, is_profile_document, propose_action, read_documents, translate_text
+from backend.graph import initial_node, next_after_agent, next_after_translate, stream_agent
 from backend.feature_flags import FeatureFlags
 from backend.provider_guard import reset_provider_guard
+from scripted_model import asks, lookup, says, script_model
 
 
 @pytest.fixture(autouse=True)
@@ -66,7 +67,7 @@ def test_profile_contract_rejects_missing_or_malformed_fields():
 @pytest.mark.parametrize(("state", "next_node"), [
     ({"question": "hello", "audio": b"wav"}, "transcribe"),
     ({"question": "hello", "task": "translator"}, "translate"),
-    ({"question": "hello", "task": "assistant"}, "documents"),
+    ({"question": "hello", "task": "assistant"}, "agent"),
 ])
 def test_graph_selects_initial_node(state, next_node):
     assert initial_node(state) == next_node
@@ -77,9 +78,10 @@ def test_graph_selects_initial_node(state, next_node):
     ({"question": "hello", "answer": "answer", "target": "es"}, "translate"),
     ({"question": "hello", "answer": "answer", "speak": True}, "speak"),
     ({"question": "hello", "answer": "answer"}, "finish"),
+    ({"question": "hello", "calls": [{"name": "read_branch", "arguments": {}}]}, "tools"),
 ])
-def test_graph_routes_after_answer(state, next_node):
-    assert next_after_answer(state) == next_node
+def test_graph_routes_after_the_model_decides(state, next_node):
+    assert next_after_agent(state) == next_node
 
 
 def test_graph_routes_translated_speech_or_finishes():
@@ -87,48 +89,50 @@ def test_graph_routes_translated_speech_or_finishes():
     assert next_after_translate({"question": "hello", "answer": "hola"}) == "finish"
 
 
-def test_api_calls_real_mcp_then_model(monkeypatch):
-    async def fake_ollama(question, documents):
-        assert question == "Which branch sells industrial sensors?"
-        assert documents[0]["title"] == "Seattle branch — Edge systems"
-        return "The Seattle branch sells industrial sensors."
+SENSOR_ANSWER = "The Seattle branch sells industrial sensors."
 
-    monkeypatch.setattr("backend.agent.ask_ollama", fake_ollama)
+
+def script_sensor_lookup(monkeypatch):
+    return script_model(
+        monkeypatch, asks(lookup("read_branch", branch="Seattle")), says(SENSOR_ANSWER),
+    )
+
+
+def test_api_reports_the_tools_the_model_used(monkeypatch):
+    script_sensor_lookup(monkeypatch)
     with TestClient(main.app) as client:
         response = client.post("/api/ask", json={"question": "Which branch sells industrial sensors?"})
     assert response.status_code == 200
-    assert response.json()["answer"] == "The Seattle branch sells industrial sensors."
-    assert response.json()["tools_used"] == ["list_demo_documents"]
+    assert response.json() == {
+        "answer": SENSOR_ANSWER, "tools_used": ["read_branch"],
+        "documents_provided": ["Seattle branch — Edge systems"],
+    }
 
 
 def test_stream_reports_real_graph_progress_and_answer(monkeypatch):
-    async def fake_ollama(question, documents):
-        assert documents[0]["title"] == "Seattle branch — Edge systems"
-        return "The Seattle branch sells industrial sensors."
-
-    monkeypatch.setattr("backend.agent.ask_ollama", fake_ollama)
+    script_sensor_lookup(monkeypatch)
     with TestClient(main.app) as client:
         response = client.post("/api/ask/stream", json={"question": "When?"})
     assert response.status_code == 200
     events = [json.loads(line) for line in response.text.splitlines()]
-    assert [(event.get("node"), event.get("status")) for event in events[:-1]] == [
-        ("documents", "running"), ("documents", "complete"),
-        ("answer", "running"), ("answer", "complete"),
+    assert [(event["node"], event["status"]) for event in events if event["type"] == "node"] == [
+        ("agent", "running"), ("agent", "complete"),
+        ("tools", "running"), ("tools", "complete"),
+        ("agent", "running"), ("agent", "complete"),
     ]
-    assert events[1]["documents"][0] == "Seattle branch — Edge systems"
-    assert events[-1] == {"type": "result", "answer": "The Seattle branch sells industrial sensors."}
+    assert events[-1] == {"type": "result", "answer": SENSOR_ANSWER}
     assert main.in_flight == 0
 
 
 def test_stream_reports_graph_error_without_internal_detail(monkeypatch):
-    async def failed_ollama(question, documents):
+    async def failed_model(messages, **kwargs):
         raise AgentError("private error details")
 
-    monkeypatch.setattr("backend.agent.ask_ollama", failed_ollama)
+    monkeypatch.setattr("backend.agent.request_chat", failed_model)
     with TestClient(main.app) as client:
         response = client.post("/api/ask/stream", json={"question": "When?"})
     events = [json.loads(line) for line in response.text.splitlines()]
-    assert {"type": "node", "node": "answer", "status": "failed"} in events
+    assert {"type": "node", "node": "agent", "status": "failed"} in events
     assert events[-1]["type"] == "error"
     assert "private error details" not in response.text
     assert main.in_flight == 0
@@ -138,22 +142,19 @@ def test_graph_emits_progress_before_model_finishes(monkeypatch):
     async def verify():
         release_model = asyncio.Event()
 
-        async def waiting_model(question, documents):
+        async def waiting_model(messages, **kwargs):
             await release_model.wait()
-            return "Answer."
+            return says("Answer.")
 
-        monkeypatch.setattr("backend.agent.ask_ollama", waiting_model)
+        monkeypatch.setattr("backend.agent.request_chat", waiting_model)
         stream = stream_agent("When?")
-        assert (await anext(stream))["status"] == "running"
-        assert (await anext(stream))["status"] == "complete"
-        assert (await anext(stream)) == {"type": "node", "node": "answer", "status": "running"}
+        assert (await anext(stream)) == {"type": "node", "node": "agent", "status": "running"}
         next_event = asyncio.create_task(anext(stream))
         await asyncio.sleep(0.05)
         assert not next_event.done()
         release_model.set()
         assert (await next_event)["status"] == "complete"
-        assert (await anext(stream))["answer"] == "Answer."
-        await stream.aclose()
+        assert [event async for event in stream][-1]["answer"] == "Answer."
 
     asyncio.run(verify())
 
@@ -205,15 +206,11 @@ def test_recorded_translation_runs_transcribe_translate_and_speech(monkeypatch):
 
 
 def test_spanish_assistant_translates_answer_after_document_lookup(monkeypatch):
-    async def answer(question, documents):
-        assert documents[0]["title"] == "Seattle branch — Edge systems"
-        return "The Seattle branch sells industrial sensors."
-
     async def translate(text, target):
         assert (text, target) == ("The Seattle branch sells industrial sensors.", "es")
         return "La sucursal de Seattle vende sensores industriales."
 
-    monkeypatch.setattr("backend.agent.ask_ollama", answer)
+    script_sensor_lookup(monkeypatch)
     monkeypatch.setattr("backend.agent.translate_text", translate)
     with TestClient(main.app) as client:
         response = client.post("/api/workflow/stream", json={
@@ -273,7 +270,7 @@ def test_ollama_request_uses_configured_model_and_server_key(monkeypatch):
     monkeypatch.setenv("OLLAMA_HOST", "https://example.test")
     monkeypatch.setenv("OLLAMA_MODEL", "test-model")
     monkeypatch.setenv("OLLAMA_API_KEY", "test-key")
-    answer = asyncio.run(ask_ollama(
+    answer = asyncio.run(propose_action(
         "Which branch sells sensors?",
         [{"title": "Seattle branch — Edge systems", "text": "Seattle sells sensors."}],
     ))
@@ -293,13 +290,13 @@ def test_local_ollama_request_uses_local_defaults_without_hosted_key(monkeypatch
         transport=httpx.MockTransport(handler), **kwargs,
     ))
     monkeypatch.setenv("OLLAMA_API_KEY", "hosted-key")
-    assert asyncio.run(ask_ollama("Hello", [])) == "Local answer."
+    assert asyncio.run(propose_action("Hello", [])) == "Local answer."
 
 
 def test_local_mode_rejects_nonlocal_endpoints(monkeypatch):
     monkeypatch.setenv("OLLAMA_HOST", "http://localhost:11434@remote.example")
     with pytest.raises(AgentError, match="requires a localhost"):
-        asyncio.run(ask_ollama("Hello", []))
+        asyncio.run(propose_action("Hello", []))
 
 
 def test_hosted_mode_requires_https_and_a_key(monkeypatch):
@@ -307,10 +304,10 @@ def test_hosted_mode_requires_https_and_a_key(monkeypatch):
     monkeypatch.setenv("OLLAMA_MODEL", "test-model")
     monkeypatch.setenv("OLLAMA_HOST", "http://example.test")
     with pytest.raises(AgentError, match="requires an HTTPS"):
-        asyncio.run(ask_ollama("Hello", []))
+        asyncio.run(propose_action("Hello", []))
     monkeypatch.setenv("OLLAMA_HOST", "https://example.test")
     with pytest.raises(AgentError, match="OLLAMA_API_KEY"):
-        asyncio.run(ask_ollama("Hello", []))
+        asyncio.run(propose_action("Hello", []))
 
 
 def test_config_reports_mode_and_rejects_invalid_values(monkeypatch):

@@ -16,7 +16,7 @@ export const metadata = {
   },
   applicationName: SITE_NAME,
   description: DEFAULT_DESCRIPTION,
-  keywords: ["agentic AI", "LangGraph", "Model Context Protocol", "MCP", "Ollama", "FastAPI", "Next.js", "AI workflow"],
+  keywords: ["tool calling", "LangGraph", "Model Context Protocol", "MCP", "Ollama", "FastAPI", "Next.js", "AI workflow"],
   authors: [{ name: "devrei", url: "https://github.com/devrei" }],
   creator: "devrei",
   publisher: "devrei",

@@ -7,7 +7,7 @@ export default function SiteHeader() {
       <div className="header-inner">
         <Link className="wordmark" href="/" aria-label="Agent Toolbench home">
           <span className="wordmark-mark" aria-hidden="true">AT</span>
-          <span>Agent Toolbench<small>Agentic AI workflow</small></span>
+          <span>Agent Toolbench<small>Observable AI workflows</small></span>
         </Link>
         <nav className="site-nav" aria-label="Primary navigation">
           <Link href="/">Overview</Link>

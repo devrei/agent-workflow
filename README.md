@@ -34,7 +34,7 @@ flowchart LR
             ApprovalGraph["Approval graph<br/>interrupt · checkpoint · resume"]
         end
 
-        MCP["Local MCP subprocess<br/>one read-only document tool"]
+        MCP["Local MCP subprocess<br/>read-only profile tools"]
         Profiles[("10 fictional profiles")]
     end
 
@@ -74,8 +74,10 @@ those four integrations are absent.
 flowchart TD
     Input["Validated text or voice input"] --> Choice{"Experience"}
 
-    Choice -->|"Document assistant"| Docs1["Read profiles through MCP"]
-    Docs1 --> Answer["Generate grounded answer"]
+    Choice -->|"Document assistant"| Decide{"Model decides"}
+    Decide -->|"Search or read a branch"| Lookup["Look up through MCP"]
+    Lookup -->|"Result"| Decide
+    Decide -->|"Enough, or limit reached"| Answer["Answer"]
     Answer --> OptionalTranslation{"Spanish output?"}
     OptionalTranslation -->|"Yes"| TranslateAnswer["Translate answer"]
     OptionalTranslation -->|"No"| Result1["Stream result"]
@@ -93,6 +95,29 @@ flowchart TD
     Simulate --> Audit["Return audit trail"]
     Skip --> Audit
 ```
+
+### The agent loop
+
+Only the document assistant is an agent. The translator and approval workflows
+follow steps fixed in code.
+
+The model starts with the question and no profile text. Each turn it either
+requests lookups or answers:
+
+| Tool | What the model gets back |
+|---|---|
+| `search_branches(query)` | Up to five short summaries, or all ten for an empty query |
+| `read_branch(branch)` | One full profile |
+
+Code sets the limits: three lookup rounds, three lookups per round, and four
+model calls per question. After the last round the model must answer without
+tools. Requests for another tool or with invalid arguments never reach MCP;
+the model is told why and can try again. The demo lists every choice and
+whether the model stopped by itself or hit the limit.
+
+The model must support tool calling. In hosted mode each turn counts toward
+`OLLAMA_MAX_MODEL_CALLS_PER_DAY`, so the default of 25 covers roughly 6 to 12
+assistant questions a day.
 
 ### Human-in-the-loop approval
 
@@ -239,8 +264,8 @@ Never put server credentials in a `NEXT_PUBLIC_` variable. See
 | Experience | Next.js 16, React 19 | Static pages, demo state, browser audio, streamed progress |
 | HTTP boundary | FastAPI, Pydantic | Validation, sanitization, CORS, limits, NDJSON transport |
 | Orchestration | LangGraph | Nodes, routing, errors, interrupts, checkpoints, resume |
-| Prompts | LangChain Core | Templates for answers, translation, and proposals |
-| Tool protocol | MCP | One deterministic, read-only document tool |
+| Prompts | LangChain Core | Templates for translation and proposals |
+| Tool protocol | MCP | Read-only profile tools; the model may use two |
 | Inference | Ollama API | Local-first models or hosted text inference |
 | Shared controls | LaunchDarkly, Upstash | Kill switches, leases, and model budgets |
 | Observability | OpenTelemetry, Grafana, Amplitude | Operational and product signals without content |
@@ -269,8 +294,9 @@ backend/
   main.py          FastAPI validation, limits, CORS, and NDJSON streaming
   graph.py         assistant/translator graph and event projection
   approval.py      interrupt, checkpoint, replay protection, and audit events
+  tool_agent.py    agent loop turn: model decisions, allowed lookups, limits
   agent.py         MCP and Ollama clients plus response validation
-  mcp_server.py    one read-only tool over fictional profiles
+  mcp_server.py    read-only tools over fictional profiles
   feature_flags.py server-side LaunchDarkly evaluation
   rate_limit.py    Upstash Lua scripts and shared leases
   telemetry.py     content-free OpenTelemetry spans and metrics
@@ -349,7 +375,7 @@ npm run build
 npm run test:e2e
 ```
 
-Tests cover validation, routing, streamed events, limits, provider guards,
+Tests cover validation, routing, the agent loop and its limits, streamed events, limits, provider guards,
 approval pause/resume and replay protection, profile contracts, a real MCP
 subprocess, analytics boundaries, static routes, and browser journeys. Live
 provider dashboards require separate smoke tests.
@@ -361,8 +387,8 @@ provider dashboards require separate smoke tests.
   or tokens, and common explicit language.
 - Input is limited to 300 characters. Voice recordings are bounded and
   validated as mono 16 kHz PCM before local audio processing.
-- MCP exposes no shell or general filesystem tool. It reads one validated JSON
-  collection, and the model does not choose arbitrary tools.
+- MCP exposes no shell or general filesystem tool. The model
+  can choose only two read-only lookups over one JSON collection.
 - Expected failures follow a visible graph error path. Unexpected details stay
   in server logs.
 - No prompt, recording, answer, or document body is intentionally stored by
@@ -379,7 +405,7 @@ This is a portfolio demonstration, not a production action platform:
 - browser quotas can be cleared and are only a usability boundary;
 - shared limits and budgets reduce risk but are not a spending guarantee;
 - hosted voice depends on browser support;
-- supplied documents are model context, not verified citations;
+- profiles the model read are context, not verified citations;
 - generated answers and translations can be inaccurate.
 
 Review dependencies, licenses, history, hosting settings, provider budgets, and

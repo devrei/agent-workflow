@@ -37,6 +37,8 @@ export default function DemoExperience() {
   const [audioInput, setAudioInput] = useState("");
   const [nodes, setNodes] = useState(() => ({ ...INITIAL_NODES }));
   const [documents, setDocuments] = useState([]);
+  const [choices, setChoices] = useState([]);
+  const [stopped, setStopped] = useState(null);
   const [answer, setAnswer] = useState("");
   const [originalText, setOriginalText] = useState("");
   const [answerLanguage, setAnswerLanguage] = useState("en");
@@ -58,6 +60,8 @@ export default function DemoExperience() {
   function clearResult() {
     setNodes({ ...INITIAL_NODES });
     setDocuments([]);
+    setChoices([]);
+    setStopped(null);
     setAnswer("");
     setOriginalText("");
     setAudioOutput("");
@@ -78,6 +82,10 @@ export default function DemoExperience() {
       setNodes((current) => ({ ...current, [data.node]: data.status }));
       if (data.documents) setDocuments(data.documents);
       if (data.transcript) setQuestion(data.transcript);
+    } else if (data.type === "step") {
+      setChoices((current) => [...current, data]);
+    } else if (data.type === "stopped") {
+      setStopped(data);
     } else if (data.type === "approval_required") {
       activeNode.current = null;
       setProposal(data.proposal);
@@ -242,6 +250,8 @@ export default function DemoExperience() {
     setAudioOutput("");
     setBrowserPlayback(false);
     setDocuments([]);
+    setChoices([]);
+    setStopped(null);
     setNodes({ ...INITIAL_NODES });
     setProposal("");
     setWorkflowId("");
@@ -362,7 +372,7 @@ export default function DemoExperience() {
     <main className="demo-page">
       <section className="demo-intro">
         <div><p className="eyebrow">INTERACTIVE DEMO</p><h1>Run the<br /><em>workflow.</em></h1></div>
-        <p>Ask about fictional business branches, translate text and speech, or pause an action for human approval. The backend graph reports each active step in real time.</p>
+        <p>Ask about fictional business branches and watch the AI choose what to look up, translate text and speech, or pause an action for human approval. The backend graph reports each active step in real time.</p>
       </section>
       <p className={`notice ${mode === "unavailable" ? "notice-error" : ""}`}>
         <span>
@@ -389,12 +399,13 @@ export default function DemoExperience() {
         <WorkflowPanel
           steps={steps} nodes={nodes} submitted={submitted} answer={answer} task={task} target={target}
           originalText={originalText} answerLanguage={answerLanguage} documents={documents}
+          choices={choices} stopped={stopped}
           audioOutput={audioOutput} browserPlayback={browserPlayback} onBrowserPlayback={speakInBrowser}
           proposal={proposal} workflowId={workflowId} audit={audit} busy={busy} onDecision={decide}
           mode={mode}
         />
       </div>
-      <footer><span>Built as a portfolio demonstration of observable agent systems.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>
+      <footer><span>Built as a portfolio demonstration of observable AI workflows.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>
     </main>
   );
 }
