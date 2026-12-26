@@ -104,7 +104,7 @@ export function describeStep({ tool, input, ok, found }) {
 }
 
 export function describeStop({ rounds, reason }) {
-  if (reason === "limit") return `Reached the limit of ${rounds} lookup rounds, then answered`;
+  if (reason === "limit") return `Reached the limit of ${rounds} lookup rounds`;
   return rounds ? "Decided it had enough, then answered" : "Answered without looking anything up";
 }
 

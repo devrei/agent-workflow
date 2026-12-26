@@ -74,7 +74,16 @@ def test_lookup_limit_forces_an_answer(monkeypatch):
     assert events[-1]["answer"] == "Seattle sells sensors."
     assert len(requests) == tool_agent.MAX_LOOKUP_ROUNDS + 1
     assert requests[-1]["tools"] is None
-    assert requests[-1]["messages"][-1]["content"] == tool_agent.LIMIT_PROMPT
+    # As a system message, gpt-oss ignored this and asked for another lookup.
+    assert requests[-1]["messages"][-1] == {"role": "user", "content": tool_agent.LIMIT_PROMPT}
+
+
+def test_model_that_keeps_asking_at_the_limit_gets_a_plain_answer(monkeypatch):
+    again = asks(lookup("search_branches", query="sensors"))
+    script_model(monkeypatch, again, again, again, again)
+    events = events_for("Who sells sensors?")
+    assert events[-2]["reason"] == "limit"
+    assert events[-1] == {"type": "result", "answer": tool_agent.NO_ANSWER}
 
 
 @pytest.mark.parametrize("call", [

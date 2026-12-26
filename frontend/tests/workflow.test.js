@@ -100,7 +100,7 @@ test("describes each lookup the model chose in plain words", () => {
 test("says why the model stopped", () => {
   assert.equal(describeStop({ rounds: 2, reason: "answered" }), "Decided it had enough, then answered");
   assert.equal(describeStop({ rounds: 0, reason: "answered" }), "Answered without looking anything up");
-  assert.equal(describeStop({ rounds: 3, reason: "limit" }), "Reached the limit of 3 lookup rounds, then answered");
+  assert.equal(describeStop({ rounds: 3, reason: "limit" }), "Reached the limit of 3 lookup rounds");
 });
 
 test("parses NDJSON when JSON records cross network chunk boundaries", async () => {

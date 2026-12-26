@@ -20,6 +20,9 @@ SYSTEM_PROMPT = (
     "You answer questions about the branches of HelioWorks, a fictional company. "
     "You cannot see any branch information until you look it up. "
     "Use search_branches to find relevant branches and read_branch to read a full profile. "
+    "If the question names a branch, read it directly without searching. "
+    f"You get at most {MAX_LOOKUP_ROUNDS} turns of lookups, so request up to {MAX_CALLS_PER_ROUND} "
+    "lookups together in one turn when you need several. "
     "Look up only what the question needs, and read a branch's profile before stating details about it. "
     "When you have enough, stop calling tools and answer. "
     "Use only what the tools returned, name the branches you used, and say so if the answer is not there. "
@@ -30,6 +33,7 @@ LIMIT_PROMPT = (
     "You have used all your lookups. Answer now using only what the tools returned. "
     "If that is not enough, say what is missing."
 )
+NO_ANSWER = "I used all my lookups without reaching an answer. Try a narrower question."
 
 
 class ToolCall(TypedDict):
@@ -99,11 +103,14 @@ async def decide(messages: list[dict], rounds_used: int) -> Decision:
     """Let the model choose more lookups or an answer. Out of rounds, it can only answer."""
     can_look_up = rounds_used < MAX_LOOKUP_ROUNDS
     reply = await agent.request_chat(
-        messages if can_look_up else [*messages, {"role": "system", "content": LIMIT_PROMPT}],
+        messages if can_look_up else [*messages, {"role": "user", "content": LIMIT_PROMPT}],
         tools=await tool_definitions() if can_look_up else None,
         # Reasoning models spend part of this allowance before they choose.
         options={"num_predict": 800, "temperature": 0},
     )
+    if not can_look_up and not reply.get("content"):
+        # Some models keep asking for lookups even when none are offered.
+        return {"message": reply, "calls": [], "answer": NO_ANSWER}
     calls = requested_calls(reply) if can_look_up else []
     if not calls:
         return {"message": reply, "calls": [], "answer": agent.message_text(reply)}
