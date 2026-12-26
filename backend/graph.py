@@ -9,7 +9,7 @@ from typing import NotRequired, TypedDict
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
-from backend import agent
+from backend import agent, tool_agent
 from backend.sanitization import sanitize_text
 from backend.telemetry import record_workflow, span
 
@@ -24,7 +24,11 @@ class GraphState(TypedDict):
     audio: NotRequired[bytes | None]
     speak: NotRequired[bool]
     speech: NotRequired[bytes]
-    documents: NotRequired[list[agent.ProfileDocument]]
+    messages: NotRequired[list[dict]]
+    calls: NotRequired[list[tool_agent.ToolCall]]
+    rounds: NotRequired[int]
+    steps: NotRequired[list[tool_agent.Step]]
+    documents: NotRequired[list[str]]
     answer: NotRequired[str]
     original_text: NotRequired[str]
     error: NotRequired[bool]
@@ -44,24 +48,41 @@ async def transcribe_node(state: GraphState) -> dict:
         return {"error": True}
 
 
-async def documents_node(state: GraphState) -> dict:
-    get_stream_writer()({"type": "node", "node": "documents", "status": "running"})
+async def agent_node(state: GraphState) -> dict:
+    """Ask the model for its next move: more lookups, or the answer."""
+    get_stream_writer()({"type": "node", "node": "agent", "status": "running"})
+    messages = state.get("messages") or tool_agent.first_messages(state["question"])
+    rounds = state.get("rounds", 0)
     try:
-        with span("agent.node.documents", **{"agent.tool": "list_demo_documents"}):
-            return {"documents": await agent.read_documents()}
-    except agent.AgentError:
-        logger.exception("MCP document retrieval failed")
-        return {"error": True}
-
-
-async def answer_node(state: GraphState) -> dict:
-    get_stream_writer()({"type": "node", "node": "answer", "status": "running"})
-    try:
-        with span("agent.node.answer", **{"agent.document_count": len(state["documents"])}):
-            return {"answer": await agent.ask_ollama(state["question"], state["documents"])}
+        with span("agent.node.agent", **{"agent.lookup_rounds": rounds}) as current:
+            decision = await tool_agent.decide(messages, rounds)
+            current.set_attribute("agent.tool_calls", len(decision["calls"]))
     except agent.AgentError:
         logger.exception("Ollama generation failed")
         return {"error": True}
+    if "answer" in decision:
+        return {"answer": decision["answer"], "calls": []}
+    return {"messages": [*messages, decision["message"]], "calls": decision["calls"]}
+
+
+async def tools_node(state: GraphState) -> dict:
+    """Run the lookups the model chose and hand the results back to it."""
+    get_stream_writer()({"type": "node", "node": "tools", "status": "running"})
+    round_number = state.get("rounds", 0) + 1
+    try:
+        with span("agent.node.tools", **{
+            "agent.lookup_rounds": round_number, "agent.tool_calls": len(state["calls"]),
+        }):
+            results, steps, titles = await tool_agent.look_up(state["calls"], round_number)
+    except agent.AgentError:
+        logger.exception("MCP lookup failed")
+        return {"error": True}
+    return {
+        "messages": [*state["messages"], *results],
+        "rounds": round_number,
+        "steps": steps,
+        "documents": list(dict.fromkeys([*state.get("documents", []), *titles])),
+    }
 
 
 async def translate_node(state: GraphState) -> dict:
@@ -103,22 +124,24 @@ def error_node(state: GraphState) -> dict:
 def initial_node(state: GraphState) -> str:
     if state.get("audio"):
         return "transcribe"
-    return "translate" if state.get("task") == "translator" else "documents"
+    return "translate" if state.get("task") == "translator" else "agent"
 
 
 def next_after_transcribe(state: GraphState) -> str:
     if state.get("error"):
         return "error"
-    return "translate" if state.get("task") == "translator" else "documents"
+    return "translate" if state.get("task") == "translator" else "agent"
 
 
-def next_after_documents(state: GraphState) -> str:
-    return "error" if state.get("error") else "answer"
+def next_after_tools(state: GraphState) -> str:
+    return "error" if state.get("error") else "agent"
 
 
-def next_after_answer(state: GraphState) -> str:
+def next_after_agent(state: GraphState) -> str:
     if state.get("error"):
         return "error"
+    if state.get("calls"):
+        return "tools"
     if state.get("target", "en") == "es":
         return "translate"
     return "speak" if state.get("speak") else "finish"
@@ -138,16 +161,16 @@ def build_graph():
     """Build the explicit workflow so routing remains separate from transport."""
     builder = StateGraph(GraphState)
     builder.add_node("transcribe", transcribe_node)
-    builder.add_node("documents", documents_node)
-    builder.add_node("answer", answer_node)
+    builder.add_node("agent", agent_node)
+    builder.add_node("tools", tools_node)
     builder.add_node("translate", translate_node)
     builder.add_node("speak", speak_node)
     builder.add_node("finish", finish_node)
     builder.add_node("error", error_node)
-    builder.add_conditional_edges(START, initial_node, {"transcribe": "transcribe", "documents": "documents", "translate": "translate"})
-    builder.add_conditional_edges("transcribe", next_after_transcribe, {"documents": "documents", "translate": "translate", "error": "error"})
-    builder.add_conditional_edges("documents", next_after_documents, {"answer": "answer", "error": "error"})
-    builder.add_conditional_edges("answer", next_after_answer, {"translate": "translate", "speak": "speak", "finish": "finish", "error": "error"})
+    builder.add_conditional_edges(START, initial_node, {"transcribe": "transcribe", "agent": "agent", "translate": "translate"})
+    builder.add_conditional_edges("transcribe", next_after_transcribe, {"agent": "agent", "translate": "translate", "error": "error"})
+    builder.add_conditional_edges("agent", next_after_agent, {"tools": "tools", "translate": "translate", "speak": "speak", "finish": "finish", "error": "error"})
+    builder.add_conditional_edges("tools", next_after_tools, {"agent": "agent", "error": "error"})
     builder.add_conditional_edges("translate", next_after_translate, {"speak": "speak", "finish": "finish", "error": "error"})
     builder.add_conditional_edges("speak", next_after_speak, {"finish": "finish", "error": "error"})
     builder.add_edge("finish", END)
@@ -163,6 +186,7 @@ async def _stream_agent_events(
     source: str = "en", audio: bytes | None = None, speak: bool = False,
 ) -> AsyncIterator[dict]:
     """Run the graph and expose only sanitized, UI-facing progress events."""
+    rounds = 0
     try:
         async for part in graph.astream(
             {"question": question, "task": task, "target": target, "source": source,
@@ -176,13 +200,22 @@ async def _stream_agent_events(
                         yield {"type": "error", "message": "The AI or demo tools are unavailable."}
                     elif update.get("error"):
                         yield {"type": "node", "node": node, "status": "failed"}
-                    elif node == "documents":
+                    elif node == "tools":
+                        for step in update["steps"]:
+                            yield {"type": "step", **step}
+                        rounds = update["rounds"]
                         yield {
                             "type": "node", "node": node, "status": "complete",
-                            "documents": [item["title"] for item in update["documents"]],
+                            "documents": update["documents"],
                         }
-                    elif node == "answer":
+                    elif node == "agent":
                         yield {"type": "node", "node": node, "status": "complete"}
+                        if "answer" in update:
+                            if not rounds:
+                                yield {"type": "node", "node": "tools", "status": "skipped"}
+                            yield {"type": "stopped", "rounds": rounds, "reason": (
+                                "limit" if rounds >= tool_agent.MAX_LOOKUP_ROUNDS else "answered"
+                            )}
                     elif node == "transcribe":
                         yield {"type": "node", "node": node, "status": "complete", "transcript": update["question"]}
                     elif node in {"translate", "speak"}:
@@ -227,14 +260,17 @@ async def stream_agent(
 async def run_agent(question: str) -> dict:
     """Compatibility wrapper for callers that need one completed answer."""
     documents = []
+    tools_used = []
     answer = None
     async for event in stream_agent(question):
         if event["type"] == "error":
             raise agent.AgentError(event["message"])
-        if event.get("node") == "documents" and event.get("status") == "complete":
+        if event["type"] == "step" and event["tool"] not in tools_used:
+            tools_used.append(event["tool"])
+        if event.get("node") == "tools" and event.get("status") == "complete":
             documents = event["documents"]
         if event["type"] == "result":
             answer = event["answer"]
     if answer is None:
         raise agent.AgentError("Graph completed without an answer.")
-    return {"answer": answer, "tools_used": ["list_demo_documents"], "documents_provided": documents}
+    return {"answer": answer, "tools_used": tools_used, "documents_provided": documents}
