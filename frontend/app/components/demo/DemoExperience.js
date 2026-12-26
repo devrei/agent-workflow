@@ -405,7 +405,7 @@ export default function DemoExperience() {
           mode={mode}
         />
       </div>
-      <footer><span>Built as a portfolio demonstration of observable agent systems.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>
+      <footer><span>Built as a portfolio demonstration of observable AI workflows.</span><span>Fictional data · <Link href="/documents/">Explore the source documents</Link></span></footer>
     </main>
   );
 }

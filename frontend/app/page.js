@@ -8,7 +8,7 @@ export default function Home() {
     <main>
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-copy">
-          <p className="eyebrow"><span>PORTFOLIO PROJECT</span> · AGENTIC AI ENGINEERING</p>
+          <p className="eyebrow"><span>PORTFOLIO PROJECT</span> · AI WORKFLOW ENGINEERING</p>
           <h1 id="hero-title">AI workflows you can<br /><em>see and test.</em></h1>
           <p className="hero-intro">This project exposes each orchestration step—from the lookups the model chooses to its final answer—instead of hiding the system behind a chat box.</p>
           <div className="hero-actions">
@@ -44,7 +44,7 @@ export default function Home() {
         <div><p className="eyebrow">EXPLORE THE DATA</p><h2>Ten branches. Ten business stories.</h2><p>See the exact profiles supplied to the model, each presented as its own product-quality detail page.</p></div>
         <Link className="button-link primary-link" href="/documents/">Browse branch profiles →</Link>
       </section>
-      <footer><span>Built as a portfolio demonstration of observable agent systems.</span><span><Link href="/technology/">Technology</Link> · <Link href="/faq/">FAQ</Link></span></footer>
+      <footer><span>Built as a portfolio demonstration of observable AI workflows.</span><span><Link href="/technology/">Technology</Link> · <Link href="/faq/">FAQ</Link></span></footer>
     </main>
   );
 }

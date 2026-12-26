@@ -8,7 +8,7 @@ export const metadata = buildPageMetadata({
 });
 
 const questions = [
-  ["What does this project demonstrate?", "It demonstrates full-stack agent engineering: a Next.js experience, a validated FastAPI boundary, explicit LangGraph orchestration, an agent that chooses its own MCP lookups, a human approval checkpoint, local or hosted model inference, shared safety controls, and observable node-level streaming."],
+  ["What does this project demonstrate?", "It demonstrates full-stack AI workflow engineering: a Next.js experience, a validated FastAPI boundary, explicit LangGraph orchestration, a document assistant that chooses its own MCP lookups, a human approval checkpoint, local or hosted model inference, shared safety controls, and observable node-level streaming."],
   ["Is this a production application?", "It is a portfolio demonstration built with production-minded boundaries, not a claim of production readiness. The dataset and approved actions are fictional. The approval checkpointer is process-local and short-lived; production use would require durable shared checkpoints, authentication, and authorization."],
   ["Is this really an agent?", "The document assistant is. The model starts without any profile text, chooses whether to search or read a branch, sees the result, and decides whether to look again or answer. The demo lists each choice. It gets at most three rounds of lookups. The translator and approval experiences follow fixed steps set in code."],
   ["Why use LangGraph instead of a single prompt?", "The graph makes the workflow explicit. Model decisions, lookups, translation, audio, completion, and failure handling each have clear transitions that can be observed and tested independently."],
