@@ -37,10 +37,14 @@ test("sanitizes input before a streamed hosted workflow", async ({ page }) => {
     await route.fulfill({
       contentType: "application/x-ndjson",
       body: [
-        { type: "node", node: "documents", status: "running" },
-        { type: "node", node: "documents", status: "complete", documents: ["Seattle branch — Edge systems"] },
-        { type: "node", node: "answer", status: "running" },
-        { type: "node", node: "answer", status: "complete" },
+        { type: "node", node: "agent", status: "running" },
+        { type: "node", node: "agent", status: "complete" },
+        { type: "node", node: "tools", status: "running" },
+        { type: "step", round: 1, tool: "read_branch", input: "Seattle", ok: true, found: ["Seattle"] },
+        { type: "node", node: "tools", status: "complete", documents: ["Seattle branch — Edge systems"] },
+        { type: "node", node: "agent", status: "running" },
+        { type: "node", node: "agent", status: "complete" },
+        { type: "stopped", rounds: 1, reason: "answered" },
         { type: "result", answer: "The Seattle branch handles edge systems." },
       ].map((event) => JSON.stringify(event)).join("\n") + "\n",
     });
@@ -54,6 +58,10 @@ test("sanitizes input before a streamed hosted workflow", async ({ page }) => {
   await page.getByRole("button", { name: "Run the workflow →" }).click();
 
   await expect(page.getByText("The Seattle branch handles edge systems.")).toBeVisible();
+  const choices = page.getByLabel("What the AI chose");
+  await expect(choices).toContainText("Read the Seattle profile");
+  await expect(choices).toContainText("Decided it had enough");
+  await expect(page.getByText(/Profiles the AI read: Seattle branch/)).toBeVisible();
   await expect(page.getByText(/Removed before sending:/)).toContainText("email addresses");
   await expect(page.getByText(/Removed before sending:/)).toContainText("phone numbers");
   await expect(page.getByText(/Removed before sending:/)).toContainText("web links");

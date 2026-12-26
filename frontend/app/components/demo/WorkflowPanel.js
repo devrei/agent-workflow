@@ -1,4 +1,4 @@
-import { stageIntegrations } from "../../../lib/workflow.js";
+import { describeStep, describeStop, stageIntegrations } from "../../../lib/workflow.js";
 
 function IntegrationTags({ stage, mode }) {
   return <span className="node-integrations" aria-label={`Integrations used by ${stage}`}>
@@ -8,6 +8,21 @@ function IntegrationTags({ stage, mode }) {
       </span>
     ))}
   </span>;
+}
+
+function AgentChoices({ choices, stopped }) {
+  return <section className="agent-choices" aria-label="What the AI chose">
+    <div className="section-heading"><h2>What the AI chose</h2><span>{choices.length} {choices.length === 1 ? "LOOKUP" : "LOOKUPS"}</span></div>
+    <ol aria-live="polite">
+      {choices.map((choice, index) => {
+        const { action, outcome } = describeStep(choice);
+        return <li className={choice.ok ? "" : "refused"} key={index}>
+          <small>Round {choice.round}</small><strong>{action}</strong><span>{outcome}</span>
+        </li>;
+      })}
+      {stopped && <li className="stopped"><small>Done</small><strong>{describeStop(stopped)}</strong></li>}
+    </ol>
+  </section>;
 }
 
 export default function WorkflowPanel({
@@ -20,6 +35,8 @@ export default function WorkflowPanel({
   originalText,
   answerLanguage,
   documents,
+  choices,
+  stopped,
   audioOutput,
   browserPlayback,
   onBrowserPlayback,
@@ -55,6 +72,7 @@ export default function WorkflowPanel({
         </ol>
         <p className={`error-path ${nodes.error === "failed" ? "visible" : ""}`}>Error path · workflow stopped</p>
       </section>
+      {(choices.length > 0 || stopped) && <AgentChoices choices={choices} stopped={stopped} />}
       {proposal && <section className="approval-card" aria-live="polite">
         <p className="eyebrow">HUMAN CHECKPOINT</p>
         <h2>Review the proposed action</h2>
@@ -75,7 +93,7 @@ export default function WorkflowPanel({
           </div>}
           {target === "es" && originalText && <><h3>{task === "translator" ? "English input" : "English answer"}</h3><p lang="en">{originalText}</p><h3>Spanish translation</h3></>}
           <p lang={answerLanguage}>{answer}</p>
-          {documents.length > 0 && <small>MCP documents provided: {documents.join(", ")}. These are not verified citations.</small>}
+          {documents.length > 0 && <small>Profiles the AI read: {documents.join(", ")}. These are not verified citations.</small>}
         </> : <>
           <span className="answer-placeholder-icon" aria-hidden="true">AI</span>
           <div><p className="eyebrow">AI RESPONSE</p><h2>The answer will appear here.</h2><p>Run the workflow to generate an answer from the fictional business profiles.</p></div>
