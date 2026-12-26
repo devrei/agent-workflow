@@ -10,7 +10,7 @@ export default function Home() {
         <div className="hero-copy">
           <p className="eyebrow"><span>PORTFOLIO PROJECT</span> · AGENTIC AI ENGINEERING</p>
           <h1 id="hero-title">AI workflows you can<br /><em>see and test.</em></h1>
-          <p className="hero-intro">This project exposes each orchestration step—from MCP retrieval to model response—instead of hiding the system behind a chat box.</p>
+          <p className="hero-intro">This project exposes each orchestration step—from the lookups the model chooses to its final answer—instead of hiding the system behind a chat box.</p>
           <div className="hero-actions">
             <Link className="button-link primary-link hero-demo-link" href="/demo/">Try the interactive live demo <span aria-hidden="true">→</span></Link>
             <Link className="button-link quiet-link" href="/technology/">Review the architecture <span aria-hidden="true">→</span></Link>
@@ -37,7 +37,7 @@ export default function Home() {
       </section>
       <section className="capability-strip" aria-label="Core capabilities">
         <div><span>01</span><strong>Visible orchestration</strong><p>Stream node-level status so users understand what the system is doing.</p></div>
-        <div><span>02</span><strong>Bounded tool access</strong><p>Retrieve only a bundled fictional dataset through a focused MCP tool.</p></div>
+        <div><span>02</span><strong>Bounded tool access</strong><p>The model picks its own lookups, but only from two read-only tools over fictional data.</p></div>
         <div><span>03</span><strong>Human checkpoints</strong><p>Pause a proposed action, review it, and explicitly approve or reject simulated execution.</p></div>
       </section>
       <section className="page-cta landing-cta">
